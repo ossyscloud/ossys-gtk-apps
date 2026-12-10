@@ -157,8 +157,8 @@ tools are compiled with main renamed (-Dmain=ossys_<name>_main) for ossys/multic
 the program is started by; every plugin is compiled twice (OSSys's components/ossys-gtk-apps/ports/goffice/plugins.sh, in
 ossys/libraries/goffice: its global names listed by ossys/plugins.ts, then renamed apart), and served from a table,
 which ossys/plugins.ts writes from the objects, by ossys/staticdl.c, the program's dlopen and dlsym. multicall.c,
-staticdl.c and plugins.ts are OSSys's own (BSD-3-Clause), as is its log redirection
-(ossys/libraries/gtk3/logto.c), compiled in. The build machine has no intltool, gettext, bison, itstool or
+staticdl.c and plugins.ts are OSSys's own (GPL-2.0-or-later), as is its log redirection
+(ossys/libraries/gtk3/logto.c, BSD-3-Clause), compiled in. The build machine has no intltool, gettext, bison, itstool or
 xmllint: ossys/libraries/goffice/intltool.sh stands in for intltool, and the others are stand-ins that refuse (the
 parser bison makes, src/parser.c, is in the release).
 

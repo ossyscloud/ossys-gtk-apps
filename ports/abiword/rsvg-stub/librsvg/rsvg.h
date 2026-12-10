@@ -1,7 +1,7 @@
 /* A stand-in for librsvg 2's header (components/ossys-gtk-apps/ports/abiword/build.sh): the few declarations AbiWord's SVG
    image class names, for a library (rsvg-stub.c) that reads no SVG. librsvg itself is written in Rust and is not
    ported; AbiWord asks for it only to draw SVG pictures in documents, which then fail to load as a picture in an
-   unknown format would. BSD-3-Clause, OSSys's own. */
+   unknown format would. GPL-2.0-or-later, OSSys's own. */
 #ifndef OSSYS_RSVG_STUB_H
 #define OSSYS_RSVG_STUB_H
 #include <glib-object.h>

@@ -1,5 +1,5 @@
 /* Enchant for HexChat on OSSys (components/ossys-gtk-apps/ports/hexchat/build.sh): the table that ../geany/staticdl.c, this program's
- * dlopen and dlsym, serves it from. Part of OSSys (BSD-3-Clause); nothing of HexChat's is in it.
+ * dlopen and dlsym, serves it from. Part of OSSys (GPL-2.0-or-later); nothing of HexChat's is in it.
  *
  * HexChat's input box (src/fe-gtk/sexy-spell-entry.c) loads Enchant at run time with g_module_open, trying
  * "libenchant.so.1", "libenchant.so.2" and "libenchant-2.so.2", and finds each function with g_module_symbol. A static

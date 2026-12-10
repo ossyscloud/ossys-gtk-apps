@@ -199,10 +199,10 @@ the reasons, and gives the configuration:
   not en_US.
 - plugins/gspell-plugin/gspell-plugin.c: a document's spell checker is made when the main loop is next idle, after
   the window is drawn, not at once.
-Files of OSSys's own (BSD-3-Clause), compiled into the program: ossys/plugins.c (the table of the plugin's entry
+Files of OSSys's own (GPL-2.0-or-later), compiled into the program: ossys/plugins.c (the table of the plugin's entry
 points, as Mousepad cannot load a module in a static program) and ossys/staticdl.c (the program's dlopen and dlsym,
 over that table; OSSys's components/ossys-gtk-apps/ports/geany/staticdl.c), and OSSys's log redirection
-(ossys/libraries/gtk3/logto.c).
+(ossys/libraries/gtk3/logto.c, BSD-3-Clause).
 
 Compiled for WebAssembly by OSSys's ossys-cc and ossys-c++ (clang and wasm-ld of wasi-sdk 34.0, with threads, then
 Binaryen passes over the linked program: adapters for calls through function pointers of the wrong type, as for

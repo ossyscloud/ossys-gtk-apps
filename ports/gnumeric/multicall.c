@@ -1,6 +1,6 @@
 /* One program for Gnumeric and its command-line tools on OSSys (components/ossys-gtk-apps/ports/gnumeric/build.sh): a GTK program
  * is large (fpcast and Asyncify double it), and the tools link all of Gnumeric, so they are one binary, chosen by
- * the name it is run by. Part of OSSys (BSD-3-Clause); each tool's main is Gnumeric's own, renamed by the recipe.
+ * the name it is run by. Part of OSSys (GPL-2.0-or-later); each tool's main is Gnumeric's own, renamed by the recipe.
  * /usr/bin/ssconvert, ssindex, ssgrep and ssdiff are links to the program; any other name is Gnumeric. (Its output
  * goes to the file OSSYS_LOG_TO names, if set: toolchains/ports/common/logto.c, linked in, as for every GTK program.) */
 #include <string.h>

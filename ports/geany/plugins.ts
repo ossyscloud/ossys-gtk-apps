@@ -9,7 +9,7 @@
 //       ossys_<plugin>_<name> that its objects define, by its original name. A function is declared with the
 //       C types of its WebAssembly signature, so that the reference matches the definition at the link.
 //
-// Part of OSSys (BSD-3-Clause). Nothing of Geany's is read but the objects compiled from it.
+// Part of OSSys (GPL-2.0-or-later). Nothing of Geany's is read but the objects compiled from it.
 import { readFileSync, writeFileSync } from "node:fs";
 
 type Sym = { kind: "function" | "data"; name: string; params?: number[]; results?: number[] };

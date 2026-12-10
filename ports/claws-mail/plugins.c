@@ -1,5 +1,5 @@
 /* The plugin compiled into Claws Mail on OSSys (components/ossys-gtk-apps/ports/claws-mail/build.sh): the table that
- * ../geany/staticdl.c, this program's dlopen and dlsym, serves it from. Part of OSSys (BSD-3-Clause); nothing of
+ * ../geany/staticdl.c, this program's dlopen and dlsym, serves it from. Part of OSSys (GPL-2.0-or-later); nothing of
  * Claws Mail's is in it but the names and types of the entry points every Claws Mail plugin has.
  *
  * g_module_open("<plugindir>/litehtml_viewer.so") gives the entry below, and g_module_symbol finds each entry

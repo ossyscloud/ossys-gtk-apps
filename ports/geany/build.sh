@@ -200,7 +200,7 @@ makes them and gives the configuration:
 Every plugin is compiled into the program: compiled once, its global names listed by ossys/plugins.ts, then
 compiled again with a header renaming each to ossys_<plugin>_<name>; ossys/plugins.ts then writes, from the
 objects, the table from which ossys/staticdl.c, the program's dlopen and dlsym, serves them. plugins.ts and
-staticdl.c are OSSys's own (BSD-3-Clause), as is its log redirection (ossys/libraries/gtk3/logto.c), compiled in.
+staticdl.c are OSSys's own (GPL-2.0-or-later), as is its log redirection (ossys/libraries/gtk3/logto.c, BSD-3-Clause), compiled in.
 Left out: the terminal (VTE), translations, the plugins of geany-plugins that need libraries not ported
 (ossys/build.sh names them), and the two under version 2 only (above).
 

@@ -1,7 +1,7 @@
 // std::char_traits<unsigned int>, for AbiWord's std::basic_string<UT_UCS4Char> (components/ossys-gtk-apps/ports/abiword/build.sh,
 // given to every C++ file with -include). libc++ has character traits only for the standard character types (it
 // dropped its generic template in LLVM 19); libstdc++, which AbiWord was written against, still has one. This is
-// that, for 32-bit code points: everything a basic_string asks of its traits, with loops. BSD-3-Clause, OSSys's own.
+// that, for 32-bit code points: everything a basic_string asks of its traits, with loops. GPL-2.0-or-later, OSSys's own.
 #ifndef OSSYS_ABIWORD_CHAR_TRAITS_H
 #define OSSYS_ABIWORD_CHAR_TRAITS_H
 #ifdef __cplusplus

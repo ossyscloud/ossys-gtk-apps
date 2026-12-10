@@ -23,9 +23,9 @@ declare -A gtk_licence=(
 # What OSSys changed, and the recipe (under toolchains/ports) whose files say how.
 declare -A gtk_change=(
   [enchant]="enchant:its Hunspell provider is compiled into the library and registered by the broker, which a static program needs"
-  [gspell]="gspell:gspell-icu.c is replaced by OSSys's names.c (a table of languages' names, BSD-3-Clause, so no ICU), and British English is the language tried first when the locale names none"
+  [gspell]="gspell:gspell-icu.c is replaced by OSSys's names.c (a table of languages' names, LGPL-2.1-or-later, so no ICU), and British English is the language tried first when the locale names none"
   [gtk]="gtk3:two patches, static-print-backends.patch and print-backends.patch, which compile the print back ends for files and for lpr into the library (a static GTK loads no modules); the lpr back end hands lpr a PDF, which the browser prints"
-  [glib]="glib:linked with OSSys's own libffi, ffi.c (BSD-3-Clause), for GObject's calls through closures"
+  [glib]="glib:linked with OSSys's own libffi, ffi.c (LGPL-2.1-or-later), for GObject's calls through closures"
   [gtksourceview]="gtksourceview:its meson.build builds a static library, without its tests"
   [pango]="pango:its meson.build makes one warning a warning, not an error"
   [goffice]="goffice:no-libxslt.patch, and its plugins compiled into the program"

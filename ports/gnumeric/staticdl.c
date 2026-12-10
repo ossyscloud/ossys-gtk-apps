@@ -1,6 +1,6 @@
 /* dlopen, dlsym, dlerror and dlclose for Gnumeric on OSSys, whose plugins and GOffice's are compiled into the
  * program (components/ossys-gtk-apps/ports/goffice/plugins.sh; components/ossys-lgpl/ports/gtk3/NOTES.md, "Static, plugins compiled in").
- * Part of OSSys (BSD-3-Clause), linked into the program in place of the C library's, which fail in a program that
+ * Part of OSSys (GPL-2.0-or-later), linked into the program in place of the C library's, which fail in a program that
  * is not -dynamic. Geany's (components/ossys-gtk-apps/ports/geany/staticdl.c) is the same but for the names: a plugin here is
  * known by its directory and its module file ("fn-math/plugin"), as nineteen of Gnumeric's have the same file.
  *

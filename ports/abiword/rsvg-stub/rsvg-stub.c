@@ -1,5 +1,5 @@
 /* The stand-in for librsvg (librsvg/rsvg.h beside this file): a handle is a plain GObject that never takes any
-   data, so every SVG picture fails to load. BSD-3-Clause, OSSys's own. */
+   data, so every SVG picture fails to load. GPL-2.0-or-later, OSSys's own. */
 #include <string.h>
 #include <gio/gio.h>
 #include "librsvg/rsvg.h"

@@ -186,10 +186,10 @@ the reasons, and gives the configuration:
 - src/af/xap/xp/xap_Dialog.cpp: a cast of NULL to char becomes a cast of 0 (NULL is nullptr in C++ here).
 - src/wp/ap/gtk/ap_UnixPrefs.cpp: with no language in the locale, British English (en_GB), not en_US.
 Its configure script is made by the release's autogen-common.sh and autoreconf (Autoconf, Automake and Libtool, by
-OSSys's components/ossys-gnu/ports/autotools/build.sh, on the build machine). Files of OSSys's own (BSD-3-Clause), compiled
+OSSys's components/ossys-gnu/ports/autotools/build.sh, on the build machine). Files of OSSys's own (GPL-2.0-or-later), compiled
 with it: ossys/char-traits.h (std::char_traits<unsigned int>, which libc++ has not got, given to every C++ file),
 ossys/rsvg-stub (a stand-in for librsvg, which is not ported: it loads no SVG, so an SVG picture in a document is
-not shown), and OSSys's log redirection (ossys/libraries/gtk3/logto.c). libjpeg is built by the recipe for this
+not shown), and OSSys's log redirection (ossys/libraries/gtk3/logto.c, BSD-3-Clause). libjpeg is built by the recipe for this
 program alone, with threads, from the IJG's release 10 (https://www.ijg.org/files/jpegsrc.v10.tar.gz), its
 generated jconfig.h given an int boolean, as AbiWord's C++ expects. Left out: every plugin but OpenDocument and
 Office Open XML, clip art, introspection and translations.

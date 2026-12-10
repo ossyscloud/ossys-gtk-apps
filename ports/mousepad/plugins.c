@@ -1,5 +1,5 @@
 /* The plugin compiled into Mousepad on OSSys (components/ossys-gtk-apps/ports/mousepad/build.sh): the table that
- * ../geany/staticdl.c, this program's dlopen and dlsym, serves it from. Part of OSSys (BSD-3-Clause); nothing of
+ * ../geany/staticdl.c, this program's dlopen and dlsym, serves it from. Part of OSSys (GPL-2.0-or-later); nothing of
  * Mousepad's is in it but the names and types of the two entry points every Mousepad plugin has.
  *
  * Mousepad opens "<plugin directory>/libmousepad-plugin-gspell.so" (g_module_open), which gives the entry below,

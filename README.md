@@ -7,7 +7,7 @@ are built on ossys-lgpl's GTK stack; AbiWord's, wv's and libetpan's recipes
 run ossys-gnu's Autotools.
 
 Licence: GPL (each program's own). NOTICE says which files are under which
-licence; the recipes and tests are OSSys's own, BSD-3-Clause.
+licence; OSSys's own files here (the recipes, the scripts, the applications and the tests) are under GPL-2.0-or-later, as the component is.
 
 Optional: an image built without it simply has none of its applications. It
 builds on the base and on ossys-gnu and ossys-lgpl.

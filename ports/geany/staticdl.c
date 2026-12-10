@@ -1,5 +1,5 @@
 /* dlopen, dlsym, dlerror and dlclose for a program with its plugins compiled in (Geany on OSSys:
- * components/ossys-lgpl/ports/gtk3/NOTES.md, "Static, plugins compiled in"). Part of OSSys (BSD-3-Clause), linked into
+ * components/ossys-lgpl/ports/gtk3/NOTES.md, "Static, plugins compiled in"). Part of OSSys (GPL-2.0-or-later), linked into
  * the program in place of the C library's, which fail in a program that is not -dynamic.
  *
  * A "library" is a plugin of the table the recipe generates (ossys_plugins, from plugins.ts): dlopen of any
