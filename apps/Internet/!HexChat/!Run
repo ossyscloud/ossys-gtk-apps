@@ -1,0 +1,10 @@
+#!/bin/sh
+# HexChat 2.16.2 (components/ossys-gtk-apps/ports/hexchat; GPL-2.0-or-later, its licence and those of the libraries in it in doc/ beside
+# this file), the IRC client, on GTK 2, with TLS (OpenSSL) and spell checking in the input box (Enchant, British English
+# unless the locale says otherwise). IRC servers are reached only through the ossys-netd helper (Configure > Network).
+# An X program: on the desktop the X service starts when it connects to display :0, and each of its windows is a
+# desktop window of its own. Its settings and logs are under $HOME/.config/hexchat (kept as /home is). Links open in a
+# tab of the browser OSSys runs in (xdg-open), and an irc: or ircs: address given to xdg-open is handed to a new HexChat.
+# What it says goes to the system log as HexChat (OSSYS_LOG_TO). Of the plain form, so it is started
+# with no shell.
+OSSYS_LOG_TO=syslog:HexChat exec "$APP/hexchat" "$@"

@@ -1,0 +1,52 @@
+--- a/goffice/utils/go-mml-to-itex.c
++++ b/goffice/utils/go-mml-to-itex.c
+@@ -22,10 +22,12 @@
+ #include <goffice/goffice-config.h>
+ #include <goffice/goffice.h>
+ #include <goffice/goffice-priv.h>
++#ifndef GOFFICE_WITHOUT_LIBXSLT
+ #include <libxslt/xslt.h>
+ #include <libxslt/xsltInternals.h>
+ #include <libxslt/transform.h>
+ #include <libxslt/xsltutils.h>
++#endif
+ #include <string.h>
+ 
+ /**
+@@ -43,6 +45,10 @@
+ gboolean
+ go_mathml_to_itex (char const *mml, char **buf, int *length, gboolean *compact, GOCmdContext *gcc)
+ {
++#ifdef GOFFICE_WITHOUT_LIBXSLT
++	/* (Built without libxslt: no conversion.) */
++	return FALSE;
++#else
+ 	static xsltStylesheet *sheet = NULL;
+ 	xmlDocPtr doc, res;
+  	int ret, len, start, end;
+@@ -115,4 +121,5 @@
+ 	xmlFreeDoc(res);
+ 	xmlFreeDoc(doc);
+ 	return ret >= 0;
++#endif
+ }
+			end--;
+		end++;
+	} else {
+		start = 0;
+		end = len;
+	}
+	end -= start;
+	if (buf) {
+		*buf = g_malloc (end + 1);
+		memcpy (*buf, itex + start, end);
+		(*buf)[end] = 0;
+	}
+	if (length)
+		*length = len;
+	xmlFree (itex);
+	xmlFreeDoc(res);
+	xmlFreeDoc(doc);
+	return ret >= 0;
+#endif
+}

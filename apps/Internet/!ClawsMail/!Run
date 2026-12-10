@@ -1,0 +1,9 @@
+#!/bin/sh
+# Claws Mail 4.4.0 (components/ossys-gtk-apps/ports/claws-mail; GPL-3.0-or-later, its licence and those of the libraries in it in
+# doc/ beside this file), the GTK 3 email client, with GnuTLS and libetpan: IMAP, POP3, SMTP and NNTP, with TLS and
+# OAuth2 (Microsoft 365, Google, Yahoo). Mail servers are reached only through the ossys-netd helper (Configure >
+# Network). An X program: on the desktop the X service starts when it connects to display :0, and each of its
+# windows is a desktop window of its own. Its settings and mail are under $HOME/.claws-mail (/home is lost on
+# reload). Links open in a tab of the browser OSSys runs in (xdg-open). What it says goes to the system log as
+# ClawsMail (OSSYS_LOG_TO). Of the plain form, so it is started with no shell.
+GDK_GL=disable GSETTINGS_BACKEND=memory NO_AT_BRIDGE=1 OSSYS_LOG_TO=syslog:ClawsMail exec "$APP/claws-mail" "$@"

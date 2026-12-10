@@ -1,0 +1,36 @@
+{
+  "name": "ossys-gtk-apps",
+  "licence": "GPL-2.0-or-later",
+  "required": false,
+  "needs": [
+    "ossys",
+    "ossys-gnu",
+    "ossys-lgpl"
+  ],
+  "ports": [
+    "geany",
+    "mousepad",
+    "libxslt",
+    "boost",
+    "wv",
+    "abiword",
+    "goffice",
+    "gnumeric",
+    "claws-mail",
+    "hexchat"
+  ],
+  "apps": [
+    "Programming/!Geany",
+    "Programming/!Mousepad",
+    "Office/!AbiWord",
+    "Office/!Gnumeric",
+    "Internet/!ClawsMail",
+    "Internet/!HexChat"
+  ],
+  "bundles": [],
+  "iconsets": [],
+  "tests": [
+    "ports/gnumeric/test/run.ts",
+    "tests/geany.spec.ts"
+  ]
+}

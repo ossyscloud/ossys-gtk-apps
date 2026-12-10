@@ -1,0 +1,22 @@
+--- a/scintilla/src/CellBuffer.cxx	2026-12-01 08:26:03.067481110 +0000
++++ b/scintilla/src/CellBuffer.cxx	2026-12-01 08:26:03.071363110 +0000
+@@ -215,7 +215,7 @@
+ 	}
+ 	void InsertLines(Sci::Line line, const Sci::Position *positions, size_t lines, bool lineStart) override {
+ 		const POS lineAsPos = pos_cast(line);
+-		if constexpr (sizeof(Sci::Position) == sizeof(POS)) {
++		if constexpr (std::is_same_v<Sci::Position, POS>) {
+ 			starts.InsertPartitions(lineAsPos, positions, lines);
+ 		} else {
+ 			starts.InsertPartitionsWithCast(lineAsPos, positions, lines);
+--- a/scintilla/src/RunStyles.cxx	2026-12-01 08:26:03.066510610 +0000
++++ b/scintilla/src/RunStyles.cxx	2026-12-01 08:26:03.073304110 +0000
+@@ -321,7 +321,7 @@
+ 
+ template class Scintilla::Internal::RunStyles<int, int>;
+ template class Scintilla::Internal::RunStyles<int, char>;
+-#if (PTRDIFF_MAX != INT_MAX) || defined(__HAIKU__)
++#if (PTRDIFF_MAX != INT_MAX) || defined(__HAIKU__) || defined(__wasm__)
+ template class Scintilla::Internal::RunStyles<ptrdiff_t, int>;
+ template class Scintilla::Internal::RunStyles<ptrdiff_t, char>;
+ #endif

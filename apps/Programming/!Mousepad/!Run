@@ -1,0 +1,8 @@
+#!/bin/sh
+# Mousepad 0.7.0 (components/ossys-gtk-apps/ports/mousepad; GPL-2.0-or-later, its licence in doc/ beside this file), Xfce's
+# simple text editor, on GTK 3 and GtkSourceView 4. An X program: on the desktop the X service starts when it
+# connects to display :0, and each of its windows is a desktop window of its own. The GTK stack's data (fonts,
+# schemas, icons, GtkSourceView's languages and styles) is the system's (/usr/share, /etc/fonts). Settings last
+# as long as the program (the memory backend); what it says goes to the system log as Mousepad (OSSYS_LOG_TO). Of the
+# plain form, so it is started with no shell.
+GDK_GL=disable GSETTINGS_BACKEND=memory NO_AT_BRIDGE=1 OSSYS_LOG_TO=syslog:Mousepad exec "$APP/mousepad" "$@"

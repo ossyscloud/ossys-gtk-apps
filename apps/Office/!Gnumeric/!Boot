@@ -1,0 +1,9 @@
+#!/bin/sh
+# !Boot for Gnumeric: `filer` commands the Filer acts on before it first shows this application.
+# $APP stands for the application's directory.
+# Spreadsheets are opened by Gnumeric: its own, Excel's (2007 and later, and 97 to 2003) and OpenDocument's.
+# (Not CSV, which stays text: Set run action... on a file's menu gives it to Gnumeric.)
+filer type gnumeric "$APP/!Run"
+filer type xlsx "$APP/!Run"
+filer type xls "$APP/!Run"
+filer type ods "$APP/!Run"

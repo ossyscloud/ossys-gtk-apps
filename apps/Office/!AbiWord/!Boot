@@ -1,0 +1,10 @@
+#!/bin/sh
+# !Boot for AbiWord: `filer` commands the Filer acts on before it first shows this application.
+# $APP stands for the application's directory.
+# Documents are opened by AbiWord: its own, Rich Text, Word's (97 to 2003, and 2007 and later) and OpenDocument's.
+# (Not txt or html, which stay with Edit and Browse: Set run action... on a file's menu gives one to AbiWord.)
+filer type abw "$APP/!Run"
+filer type rtf "$APP/!Run"
+filer type doc "$APP/!Run"
+filer type docx "$APP/!Run"
+filer type odt "$APP/!Run"

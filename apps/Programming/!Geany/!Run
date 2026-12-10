@@ -1,0 +1,8 @@
+#!/bin/sh
+# Geany 2.1 (components/ossys-gtk-apps/ports/geany; GPL-2.0-or-later, its licence in doc/ beside this file), the GTK 3 editor
+# and IDE, with its plugins compiled in. An X program: on the desktop the X service starts when it connects to
+# display :0, and each of its windows is a desktop window of its own. The GTK stack's data (fonts, schemas,
+# icons) is the system's (/usr/share, /etc/fonts). Its settings are under $HOME/.config/geany (/home is lost
+# on reload); what it says goes to the system log as Geany
+# (OSSYS_LOG_TO). Of the plain form, so it is started with no shell; DISPLAY is the default environment's.
+GDK_GL=disable GSETTINGS_BACKEND=memory NO_AT_BRIDGE=1 OSSYS_LOG_TO=syslog:Geany exec "$APP/geany" "$@"

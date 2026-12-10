@@ -1,0 +1,6 @@
+name = "HexChat"
+version = "2.16.2"
+description = "IRC client (GTK 2), with TLS and spell checking; reaches IRC servers through the ossys-netd helper"
+author = "The HexChat developers"
+licence = "GPL-2.0-or-later"
+homepage = "https://hexchat.github.io"

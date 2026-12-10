@@ -1,0 +1,8 @@
+#!/bin/sh
+# Gnumeric 1.12.62 (components/ossys-gtk-apps/ports/gnumeric; GPL-2.0-only or GPL-3.0-only, its licences in doc/ beside this file),
+# the GTK 3 spreadsheet, with its plugins and GOffice's compiled in. An X program: on the desktop the X service
+# starts when it connects to display :0, and each of its windows is a desktop window of its own. The GTK stack's
+# data (fonts, schemas, icons) is the system's (/usr/share, /etc/fonts). Its settings are under
+# $HOME/.config/gnumeric (/home is lost on reload). What it says goes to the system log as Gnumeric (OSSYS_LOG_TO=syslog:Gnumeric: the program sends it itself, so that this
+# script stays of the plain form). ssconvert, ssindex, ssgrep and ssdiff in /usr/bin are this program under other names.
+GDK_GL=disable GSETTINGS_BACKEND=memory NO_AT_BRIDGE=1 OSSYS_LOG_TO=syslog:Gnumeric exec "$APP/gnumeric" "$@"
