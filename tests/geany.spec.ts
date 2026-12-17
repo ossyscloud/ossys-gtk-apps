@@ -50,7 +50,7 @@ test("Geany from Apps ▸ Programming: its window, typing, Save As, a C file col
   // Started as a user would: Apps, Programming, a double-click on !Geany.
   const t0 = Date.now();
   await page.locator('#iconbar .icon[data-icon-name="Apps"]').click();
-  const viewer = (path: string) => page.locator(`.window[data-kind="icons"]`).filter({ has: page.locator(".title", { hasText: new RegExp(`^${path}( —.*)?$`) }) });
+  const viewer = (path: string) => page.locator(`.window[data-kind="icons"][data-help="${path}"]`);
   const item = (win: Locator, name: string) => win.locator(".item").filter({ has: page.locator("span", { hasText: new RegExp(`^${name}$`) }) });
   await item(viewer("/apps"), "Programming").dblclick();
   await item(viewer("/apps/Programming"), "!Geany").dblclick();
@@ -146,7 +146,7 @@ test("Geany's plugins, compiled in: those enabled load, the Plugin Manager lists
 /** Opens an application in /apps/<dir> as a user would: Apps, the directory, a double-click. */
 async function openApp(page: Page, dir: string, app: string) {
   await page.locator('#iconbar .icon[data-icon-name="Apps"]').click();
-  const viewer = (path: string) => page.locator(`.window[data-kind="icons"]`).filter({ has: page.locator(".title", { hasText: new RegExp(`^${path}( —.*)?$`) }) });
+  const viewer = (path: string) => page.locator(`.window[data-kind="icons"][data-help="${path}"]`);
   const item = (win: Locator, name: string) => win.locator(".item").filter({ has: page.locator("span", { hasText: new RegExp(`^${name}$`) }) });
   await item(viewer("/apps"), dir).dblclick();
   await item(viewer(`/apps/${dir}`), app).dblclick();
@@ -212,7 +212,7 @@ test("Gnumeric from Apps ▸ Office: a typed formula computes, its value is copi
   // Started as a user would: Apps, Office, a double-click on !Gnumeric.
   const t0 = Date.now();
   await page.locator('#iconbar .icon[data-icon-name="Apps"]').click();
-  const viewer = (path: string) => page.locator(`.window[data-kind="icons"]`).filter({ has: page.locator(".title", { hasText: new RegExp(`^${path}( —.*)?$`) }) });
+  const viewer = (path: string) => page.locator(`.window[data-kind="icons"][data-help="${path}"]`);
   const item = (win: Locator, name: string) => win.locator(".item").filter({ has: page.locator("span", { hasText: new RegExp(`^${name}$`) }) });
   await item(viewer("/apps"), "Office").dblclick();
   await item(viewer("/apps/Office"), "!Gnumeric").dblclick();
