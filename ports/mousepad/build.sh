@@ -31,8 +31,14 @@ here="$(port mousepad)"
 app="/apps/Programming/!Mousepad"
 stage="$out$app"
 "$(port gspell)/build.sh"
-m_up_to_date mousepad gtk3 gtksourceview gspell "$gtk3/link.sh" "$(port common)/logto.c" "$here/plugins.c" "$(port geany)/staticdl.c" \
-  "$(port geany)/gtk-libraries.sh" && [ -f "$stage/mousepad" ] && exit 0
+"$(port cairo-sjlj)/build.sh"
+"$(port gdk-pixbuf-sjlj)/build.sh"
+linked="$ports/mousepad-linked"
+# (The program as linked, names kept, is given its wait-path list here on every run, so a list recorded again needs no
+# rebuild: packages/cli/src/freeze-build.ts does nothing when its output is newer than the list.)
+freeze() { node "$repo/packages/cli/src/freeze-build.ts" "$linked" "$here/mousepad.freeze" "$1"; }
+m_up_to_date mousepad gtk3 glib gtksourceview gspell cairo-sjlj gdk-pixbuf-sjlj sjlj-libs "$(port gnuplot)/nofork.c" "$gtk3/link.sh" "$(port common)/logto.c" "$here/plugins.c" "$(port geany)/staticdl.c" \
+  "$(port geany)/gtk-libraries.sh" && [ -f "$stage/mousepad" ] && [ -f "$linked" ] && { freeze "$stage/mousepad"; exit 0; }
 
 url=https://archive.xfce.org/src/apps/mousepad/0.7/mousepad-0.7.0.tar.xz sha=e86c59feb08126d4cace368432c16b2dee8e519aaca8a9d2b409ae1cdd200802
 src="$(fetch "$url" "$sha")"
@@ -143,9 +149,12 @@ main="$(find "$build/mousepad" -name 'main.c.o' | head -1)"
 t0=$(date +%s)
 # (libmousepad whole: its GResource, the menus GtkApplication loads by itself, registers itself from a constructor,
 # which nothing would otherwise pull out of the archive.)
-quietly "$build/link.log" gtk_link "$build/mousepad.wasm" -Wl,--strip-all "$main" "$build/logto.o" \
+# (Without Asyncify, -ossys-sjlj (../../../ossys-lgpl/ports/gtk3/link.sh), but on the functions at its waits
+# (mousepad.freeze, recorded as its header says), so that a suspend freezes it there.)
+GTK_SJLJ=1 OSSYS_CC_DEBUG=1 quietly "$build/link.log" gtk_link "$linked" "$main" "$build/logto.o" \
   "${plugin_objs[@]}" "$build/plugins.o" "$build/staticdl.o" -Wl,--whole-archive "$lib" -Wl,--no-whole-archive \
   $($pkgconfig --libs gspell-1 gtksourceview-4 gtk+-3.0 gmodule-2.0) -lm
+quietly "$build/freeze.log" freeze "$build/mousepad.wasm"
 echo "port: mousepad linked in $(( $(date +%s) - t0 )) s"
 
 # ---- The application's files.
@@ -167,7 +176,7 @@ linked="$(gtk_libraries "$stage/doc" gspell-1.14.0/LICENSES/LGPL-2.1-or-later.tx
 # This recipe and its files, the changes against the release as a patch (patch -p1 in its directory), and the note.
 mkdir -p "$stage/doc/ossys"
 install -m 644 -t "$stage/doc/ossys" "$here/build.sh" "$here/plugins.c" "$(port geany)/staticdl.c" \
-  "$(port geany)/gtk-libraries.sh"
+  "$(port geany)/gtk-libraries.sh" $([ -f "$here/mousepad.freeze" ] && echo "$here/mousepad.freeze")
 orig="$(mktemp)"
 for f in meson.build mousepad/org.xfce.mousepad.gschema.xml plugins/gspell-plugin/org.xfce.mousepad.plugins.gspell.gschema.xml \
   plugins/gspell-plugin/gspell-plugin.c; do
@@ -178,7 +187,9 @@ rm -f "$orig"
 [ "$(grep -c '^+++ ' "$stage/doc/ossys/changes.diff")" = 4 ]
 musl="$(cut -d' ' -f1 "$repo/.cache/sysroot-threads/.built-from")"
 tar -xzOf "$repo/.cache/toolchains/musl-$musl.tar.gz" "musl-$musl/COPYRIGHT" > "$stage/doc/libraries/musl.COPYRIGHT"
-asyncify="$(grep -q -a asyncify_start_unwind "$stage/mousepad" && printf '\nThen Asyncify, as the program can fork or jump.' || true)"
+# (Built with -ossys-sjlj: setjmp and longjmp on WebAssembly's exceptions, no Asyncify but on the functions its wait-path list names.)
+asyncify="$(printf '\nsetjmp and longjmp are WebAssembly exceptions (-ossys-sjlj), and the program has no Asyncify%s.' \
+  "$([ -f "$here/mousepad.freeze" ] && printf ' but on the functions at its waits, ossys/mousepad.freeze, so that a suspended session can freeze it there' || true)")"
 cat > "$stage/doc/SOURCE" <<EOT
 Mousepad 0.7.0, as built for OSSys: the program /apps/Programming/!Mousepad/mousepad, with its spell-checking
 plugin compiled in, and its settings' schemas, compiled, in share/glib-2.0/schemas.

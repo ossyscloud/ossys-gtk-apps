@@ -41,14 +41,19 @@ gp_plugins=(addons autoclose automark codenav commander defineformat geanyctags 
   xmlsnippets)
 own_plugins=(classbuilder export filebrowser htmlchars saveactions splitwindow)
 "$(port enchant)/build.sh"
-m_up_to_date geany gtk3 enchant "$here/staticdl.c" "$here/plugins.ts" "$(port common)/logto.c" "$gtk3/link.sh" "$here/scintilla-position.patch" \
-  "$here/gtk-libraries.sh" && [ -f "$stage/geany" ] && exit 0
+"$(port cairo-sjlj)/build.sh"
+"$(port gdk-pixbuf-sjlj)/build.sh"
+build="$ports/geany-build"
+# (The program as linked, names kept, is given its wait-path list here on every run, so a list recorded again needs no
+# rebuild: packages/cli/src/freeze-build.ts does nothing when its output is newer than the list.)
+freeze() { node "$repo/packages/cli/src/freeze-build.ts" "$build/geany-linked" "$here/geany.freeze" "$1"; }
+m_up_to_date geany gtk3 glib enchant cairo-sjlj gdk-pixbuf-sjlj sjlj-libs "$(port gnuplot)/nofork.c" "$here/staticdl.c" "$here/plugins.ts" "$(port common)/logto.c" "$gtk3/link.sh" "$here/scintilla-position.patch" \
+  "$here/gtk-libraries.sh" && [ -f "$stage/geany" ] && [ -f "$build/geany-linked" ] && { freeze "$stage/geany"; exit 0; }
 
 export PKG_CONFIG="$pkgconfig --static"
 export CXX="$repo/toolchains/musl/ossys-c++ -fexceptions"
 # (Some of Lexilla's lexers name atoi with no <cstdlib>, which libstdc++ brings in by the way and libc++ does not.)
 flags=(CFLAGS="-O2 -pthread" CXXFLAGS="-O2 -pthread -fexceptions -include cstdlib" LDFLAGS="-pthread")
-build="$ports/geany-build"
 rm -rf "$build" && mkdir -p "$build"
 destdir="$build/destdir"
 
@@ -61,7 +66,11 @@ m_patch "$src" "$here/scintilla-position.patch"
 cd "$src"
 quietly configure.log ./configure "${host_args[@]}" --prefix="$app" --enable-static --disable-shared --disable-vte \
   --disable-html-docs --disable-pdf-docs --disable-api-docs --disable-gtkdoc-header --disable-nls --disable-binreloc "${flags[@]}"
-quietly build.log nice make -j4
+# (ctags' C parser, in libgeany, calls setjmp: compiled with -ossys-sjlj, as the program is linked, with no Asyncify;
+# make's own link of the program, not used, takes the same flavours as gtk_link does, below.)
+mkdir -p "$ports/gtk-sjlj" && "$CC" -pthread -O2 -c "$(port gnuplot)/nofork.c" -o "$ports/gtk-sjlj/nofork.o"
+quietly build.log nice make -j4 CFLAGS="-O2 -pthread -ossys-sjlj" LDFLAGS="-pthread -ossys-sjlj -L$ports/gdk-pixbuf-sjlj/lib \
+  -L$ports/cairo-sjlj/lib -L$ports/dev-threads-sjlj/lib $ports/gtk-sjlj/nofork.o"
 # (No desktop entry: it is made by msgfmt, which the build machine has not got, and the desktop does not read it.)
 quietly install.log make install DESTDIR="$destdir" desktop_DATA=
 libgeany="$src/src/.libs/libgeany.a"
@@ -112,9 +121,13 @@ node "$here/plugins.ts" table "$build/plugin-table.c" "${plugin_objects[@]}"
 "$CC" -pthread -O2 -Wall -Werror -c "$(port common)/logto.c" -o "$build/logto.o"
 all_objs=(); for p in "${plugin_objects[@]}"; do IFS=, read -ra o <<< "${p#*:}"; all_objs+=("${o[@]}"); done
 t0=$(date +%s)
-quietly "$build/link.log" gtk_link "$build/geany" -fexceptions -Wl,--strip-all \
+# (Without Asyncify, -ossys-sjlj (../../../ossys-lgpl/ports/gtk3/link.sh): 20 MB, not 42, and its window is drawn about
+# a quarter sooner. Asyncify only on the functions at its waits (geany.freeze, recorded as its header says), so that a
+# suspend freezes it there; elsewhere, in a dialog's own loop, it is started again.)
+GTK_SJLJ=1 OSSYS_CC_DEBUG=1 quietly "$build/link.log" gtk_link "$build/geany-linked" -fexceptions \
   "$src/src/main.o" "$build/logto.o" "$build/staticdl.o" "$build/plugin-table.o" "${all_objs[@]}" ${utils:+"$utils"} "$libgeany" \
   $($PKG_CONFIG --libs gtk+-3.0 gmodule-2.0 libxml-2.0 enchant-2)
+quietly "$build/freeze.log" freeze "$build/geany"
 echo "port: geany linked in $(( $(date +%s) - t0 )) s"
 
 # ---- The application's files.
@@ -152,7 +165,7 @@ linked="$(gtk_libraries "$stage/doc" enchant-2.8.2/COPYING.LIB hunspell-1.7.2/CO
 # This recipe and its files, the changes against each release as a patch (patch -p1 in its directory), and the note.
 mkdir -p "$stage/doc/ossys"
 install -m 644 -t "$stage/doc/ossys" "$here/build.sh" "$here/scintilla-position.patch" "$here/staticdl.c" "$here/plugins.ts" \
-  "$here/gtk-libraries.sh"
+  "$here/gtk-libraries.sh" $([ -f "$here/geany.freeze" ] && echo "$here/geany.freeze")
 orig="$(mktemp)"
 for f in filetypes.c filetypes.cpp filetypes.javascript filetypes.TypeScript.conf; do
   tar -xzOf "$ports/$(basename "$url")" "geany-2.1/data/filedefs/$f" > "$orig"
@@ -166,7 +179,9 @@ rm -f "$orig"
 [ "$(grep -c '^+++ ' "$stage/doc/ossys/geany-plugins-changes.diff")" = 1 ]
 musl="$(cut -d' ' -f1 "$repo/.cache/sysroot-threads/.built-from")"
 tar -xzOf "$repo/.cache/toolchains/musl-$musl.tar.gz" "musl-$musl/COPYRIGHT" > "$stage/doc/libraries/musl.COPYRIGHT"
-asyncify="$(grep -q -a asyncify_start_unwind "$stage/geany" && printf '\nThen Asyncify, as the program can fork or jump.' || true)"
+# (Built with -ossys-sjlj: setjmp and longjmp on WebAssembly's exceptions, no Asyncify but on the functions its wait-path list names.)
+asyncify="$(printf '\nsetjmp and longjmp are WebAssembly exceptions (-ossys-sjlj), and the program has no Asyncify%s.' \
+  "$([ -f "$here/geany.freeze" ] && printf ' but on the functions at its waits, ossys/geany.freeze, so that a suspended session can freeze it there' || true)")"
 opening="Geany 2.1, with plugins of its own and of geany-plugins 2.1, as built for OSSys: the program /apps/Programming/!Geany/geany, its data in share/, and an empty <plugin>.so in lib/geany for each plugin compiled into it: ${own_plugins[*]} (Geany's own) and ${gp_plugins[*]} (geany-plugins')."
 cat > "$stage/doc/SOURCE" <<EOT
 $(printf '%s\n' "$opening" | fold -s -w 116 | sed 's/ *$//')
