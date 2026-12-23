@@ -8,7 +8,7 @@
 # into or copied into OSSys's code. It is C++ (ossys-c++ -pthread -fexceptions)
 # and links the GTK stack (LGPL; components/ossys-lgpl/ports/gtk3) statically, with fpcast as every GTK program
 # (../gtk3/link.sh), and logto.c (OSSys's own, ../gtk3: OSSYS_LOG_TO, so that !Run can be of the plain
-# form). Unpatched but for one line (a cast of NULL) and a header given to every C++ file (char-traits.h: libc++
+# form). Patched only as said below (a cast of NULL, Enchant 2, the language, backups), and a header given to every C++ file (char-traits.h: libc++
 # has no std::char_traits<unsigned int>). Its release is a snapshot of its repository (abisource.com, where the made
 # tarballs were, is gone), so its configure script is made here by autoreconf (../autotools).
 #
@@ -32,6 +32,16 @@
 # enchant_dict_add; a word ignored, enchant_dict_is_added; the suggestions freed, enchant_dict_free_string_list),
 # as distributions do. Its language with LANG unset is British English rather than American (the one place it
 # chooses, ap_UnixPrefs.cpp); a document's own language, where it has one, still wins.
+#
+# Backups (23 Dec 2026): AbiWord's autosave writes a copy of a document with changes not saved every two minutes
+# (system.profile, staged below: AutoSaveFile on, AutoSaveFilePeriod 2), and removes it when the document's window
+# closes. Its release puts the copy beside the document (<file>.bak~, "Untitled1.bak~" in the working directory);
+# here makeBackupName (xap_Frame.cpp) puts it in /home/!Boot/Recovery, as Edit's recovery copies are, and only while
+# /home is kept (statfs's f_type is CloudFS's or HostFS's: a Dropbox or a folder of the computer), else none is
+# written: "abiword-<this AbiWord's mark>-<its window>-<the document's name>.abw", so that untitled documents and two of
+# one name never meet, nor those of an AbiWord of another session. The copy is also removed when the document is
+# saved (fileSave, at once; any other save at the next tick, which finds the document clean: XAP_Frame::dropBackup).
+# AbiWord offers nothing at its next start: the Filer says once that backups are there, and shows the directory.
 source "${OSSYS_ROOT:?the base checkout: pnpm ports sets it}/toolchains/ports/lib.sh"
 source "$(port gtk3)/meson.sh"
 source "$(port gtk3)/link.sh"
@@ -104,6 +114,59 @@ edit(c, "enchant_dict_add_to_personal (", "enchant_dict_add (")
 edit(c, "enchant_dict_is_in_session (", "enchant_dict_is_added (")
 edit(c, "enchant_dict_free_suggestions (", "enchant_dict_free_string_list (")
 edit("src/wp/ap/gtk/ap_UnixPrefs.cpp", 'else lc_ctype = g_strdup("en_US");', 'else lc_ctype = g_strdup("en_GB");')
+# (Backups in /home/!Boot/Recovery while /home is kept, none otherwise, and removed when the document is saved.)
+f = "src/af/xap/xp/xap_Frame.cpp"
+edit(f, '#include "xap_Frame.h"\n', """#include "xap_Frame.h"
+#include <sys/statfs.h>
+#include <time.h>
+#include <unistd.h>
+""")
+edit(f, "  backupName = oldName + ext;\n", """  // OSSys: in /home/!Boot/Recovery, and only while /home is kept (CloudFS's or HostFS's f_type); none otherwise.
+  (void)ext;
+  struct statfs fs;
+  if (statfs("/home", &fs) != 0 || (fs.f_type != 0x434c4653 && fs.f_type != 0x48534653))
+    return UT_String();
+  g_mkdir_with_parents("/home/!Boot/Recovery", 0700);
+  static unsigned long mark = (unsigned long)time(NULL) ^ ((unsigned long)getpid() << 20);
+  const char *slash = strrchr(oldName.c_str(), '/');
+  char *leaf = g_uri_unescape_string(slash ? slash + 1 : oldName.c_str(), NULL);
+  UT_String_sprintf(backupName, "/home/!Boot/Recovery/abiword-%lx-%lx-%s.abw", mark, (unsigned long)(uintptr_t)this, leaf ? leaf : "document");
+  g_free(leaf);
+""")
+edit(f, "\tUT_String backupName = makeBackupName ( szExt );\n", """\tUT_String backupName = makeBackupName ( szExt );
+\tif (backupName.empty())
+\t{
+\t\t// (OSSys: /home is not kept, so no backup is.)
+\t\tm_bBackupInProgress = false;
+\t\treturn UT_OK;
+\t}
+""")
+edit(f, '\t\t UT_DEBUGMSG(("Doc is not dirty\\n"));\n', '\t\t UT_DEBUGMSG(("Doc is not dirty\\n"));\n\t\t me->dropBackup();\n')
+edit("src/af/xap/xp/xap_Frame.h", "\tUT_String       makeBackupName (const char * szExt = 0);\n", """\tUT_String       makeBackupName (const char * szExt = 0);
+\t// OSSys: the backup, if there is one, removed (the document has been saved).
+\tvoid            dropBackup (void) { if (!m_stAutoSaveNamePrevious.empty()) { _removeAutoSaveFile(); m_stAutoSaveNamePrevious = ""; } }
+""")
+edit("src/wp/ap/xp/ap_EditMethods.cpp", """\tif (errSaved == UT_EXTENSIONERROR)
+\t\treturn EX(fileSaveAs);
+
+\tif (errSaved)
+\t{
+\t\t// throw up a dialog
+\t\ts_TellSaveFailed(pFrame, pFrame->getFilename(), errSaved);
+\t\treturn false;
+\t}
+""", """\tif (errSaved == UT_EXTENSIONERROR)
+\t\treturn EX(fileSaveAs);
+
+\tif (errSaved)
+\t{
+\t\t// throw up a dialog
+\t\ts_TellSaveFailed(pFrame, pFrame->getFilename(), errSaved);
+\t\treturn false;
+\t}
+\t// (OSSys: saved, so its backup goes.)
+\tpFrame->dropBackup();
+""")
 PY
 (quietly "$build/autogen.log" ./autogen-common.sh && quietly "$build/autoreconf.log" autoreconf -fi)
 export PKG_CONFIG="$pc"
@@ -138,6 +201,16 @@ rm -rf "$stage/share/man" "$stage/share/locale" "$stage/share/applications" "$st
 # (No translations: its English is built in. Nor the large icons.)
 rm -rf "$stage/share/abiword-3.0/strings" "$stage/share/abiword-3.0"/system.profile-* "$stage/share/icons/hicolor/256x256" \
   "$stage/share/icons/hicolor/512x512"
+# (Autosave on, every two minutes: the backups go to /home/!Boot/Recovery while /home is kept; see the top.)
+cat > "$stage/share/abiword-3.0/system.profile" <<'EOT'
+<!-- AbiWord's system defaults, as OSSys gives them: autosave on, every two minutes, its backups kept in
+     /home/!Boot/Recovery while /home is kept (none otherwise), removed when the document is saved or closed. -->
+
+<SystemDefaults
+	AutoSaveFile="1"
+	AutoSaveFilePeriod="2"
+/>
+EOT
 install -m 644 COPYING "$stage/doc/COPYING"
 # The licences of the libraries linked into the program, one file each, with a line for each in the note of the
 # source (../geany/gtk-libraries.sh: the source directories' names give the versions linked).
@@ -157,12 +230,13 @@ install -m 644 -t "$stage/doc/ossys" "$here/build.sh" "$here/char-traits.h" "$(p
 install -m 644 "$here/rsvg-stub/rsvg-stub.c" "$stage/doc/ossys/rsvg-stub/"
 install -m 644 -t "$stage/doc/ossys/rsvg-stub/librsvg" "$here"/rsvg-stub/librsvg/*.h
 orig="$(mktemp)"
-for f in configure.ac src/af/xap/xp/xap_Dialog.cpp src/af/xap/xp/enchant_checker.cpp src/wp/ap/gtk/ap_UnixPrefs.cpp; do
+for f in configure.ac src/af/xap/xp/xap_Dialog.cpp src/af/xap/xp/enchant_checker.cpp src/wp/ap/gtk/ap_UnixPrefs.cpp \
+  src/af/xap/xp/xap_Frame.cpp src/af/xap/xp/xap_Frame.h src/wp/ap/xp/ap_EditMethods.cpp; do
   tar -xJOf "$ports/$(basename "$url")" "AbiWord-release-3.0.8/$f" > "$orig"
   diff -u --label "a/$f" --label "b/$f" "$orig" "$f" || [ $? = 1 ]
 done > "$stage/doc/ossys/changes.diff"
 rm -f "$orig"
-[ "$(grep -c '^+++ ' "$stage/doc/ossys/changes.diff")" = 4 ]
+[ "$(grep -c '^+++ ' "$stage/doc/ossys/changes.diff")" = 7 ]
 musl="$(cut -d' ' -f1 "$repo/.cache/sysroot-threads/.built-from")"
 tar -xzOf "$repo/.cache/toolchains/musl-$musl.tar.gz" "musl-$musl/COPYRIGHT" > "$stage/doc/libraries/musl.COPYRIGHT"
 asyncify="$(grep -q -a asyncify_start_unwind "$stage/abiword" && printf '\nThen Asyncify, as the program can fork or jump.' || true)"
@@ -178,13 +252,16 @@ AbiWord is free software under the GNU General Public License, version 2 or (at 
                 (Debian's copy of the release-3.0.8 tag of AbiWord's repository: AbiWord's own site, where its
                 tarballs were, is gone)
 
-OSSys changed four of the release's files; ossys/changes.diff holds every change (patch -p1 in the release's
+OSSys changed seven of the release's files; ossys/changes.diff holds every change (patch -p1 in the release's
 directory applies it), and ossys/build.sh (OSSys's components/ossys-gtk-apps/ports/abiword/build.sh, copied here) makes them, with
 the reasons, and gives the configuration:
 - configure.ac and src/af/xap/xp/enchant_checker.cpp: Enchant 2's names for its package (enchant-2) and three of
   its functions (enchant_dict_add, enchant_dict_is_added, enchant_dict_free_string_list), as distributions do.
 - src/af/xap/xp/xap_Dialog.cpp: a cast of NULL to char becomes a cast of 0 (NULL is nullptr in C++ here).
 - src/wp/ap/gtk/ap_UnixPrefs.cpp: with no language in the locale, British English (en_GB), not en_US.
+- src/af/xap/xp/xap_Frame.cpp and .h, src/wp/ap/xp/ap_EditMethods.cpp: autosave's backups are kept in
+  /home/!Boot/Recovery, named so that none meet, and only while /home is kept; a backup is removed when its document
+  is saved (XAP_Frame::dropBackup). share/abiword-3.0/system.profile turns autosave on, every two minutes.
 Its configure script is made by the release's autogen-common.sh and autoreconf (Autoconf, Automake and Libtool, by
 OSSys's components/ossys-gnu/ports/autotools/build.sh, on the build machine). Files of OSSys's own (GPL-2.0-or-later), compiled
 with it: ossys/char-traits.h (std::char_traits<unsigned int>, which libc++ has not got, given to every C++ file),
