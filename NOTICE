@@ -25,6 +25,10 @@ this component's.
 The programs' own sources are not kept here: each recipe fetches its release
 by URL and checks it by SHA-256. The image carries each program's licence and
 a SOURCE note in /usr/share/doc/<name> (or an application's doc/).
+Those releases, with this repository's files at the commit the base pins
+and the base's build scripts, are the corresponding source of the binaries
+built from them; README.md, "Corresponding source", says how it is to be
+offered with them.
 
 
 Files under a program's licence, by recipe
@@ -34,9 +38,10 @@ ports/geany/scintilla-position.patch
     scintilla/License.txt) is LICENSES/Scintilla-License.txt.
 ports/goffice/no-libxslt.patch
     GOffice, GPL-2.0-only or GPL-3.0-only.
-ports/abiword, ports/claws-mail, ports/mousepad
-    Edits made in place by build.sh: AbiWord and Mousepad GPL-2.0-or-later,
-    Claws Mail GPL-3.0-or-later.
+ports/abiword, ports/claws-mail, ports/mousepad, ports/hexchat, ports/libetpan
+    Edits made in place by build.sh: AbiWord, Mousepad and HexChat
+    GPL-2.0-or-later, Claws Mail GPL-3.0-or-later; libetpan's (its build's
+    Makefile.am alone) BSD-3-Clause.
 
 Everything else here is OSSys's own, under GPL-2.0-or-later: the plugin tables (plugins.c,
 enchant.c), staticdl.c, multicall.c, abiword's char-traits.h and rsvg-stub/,
