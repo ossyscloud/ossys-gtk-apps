@@ -1,0 +1,9 @@
+{
+  "//": "Start lists of this component's programs (the base's packages/image/src/start-lists.ts): recorded by the base's scripts/start-lists.ts into start-lists/<name>.list.",
+  "lists": {
+    "geany": { "program": "apps/Programming/!Geany/geany", "argv": ["/apps/Programming/!Geany/geany"], "until": "window", "wimp": true, "env": { "GDK_GL": "disable", "GSETTINGS_BACKEND": "memory", "NO_AT_BRIDGE": "1", "OSSYS_LOG_TO": "syslog:Geany" } },
+    "mousepad": { "program": "apps/Programming/!Mousepad/mousepad", "argv": ["/apps/Programming/!Mousepad/mousepad"], "until": "window", "wimp": true, "env": { "GDK_GL": "disable", "GSETTINGS_BACKEND": "memory", "NO_AT_BRIDGE": "1", "OSSYS_LOG_TO": "syslog:Mousepad" } },
+    "abiword": { "program": "apps/Office/!AbiWord/abiword", "argv": ["/apps/Office/!AbiWord/abiword"], "until": "window", "wimp": true, "env": { "GDK_GL": "disable", "GSETTINGS_BACKEND": "memory", "NO_AT_BRIDGE": "1", "OSSYS_LOG_TO": "syslog:AbiWord" } },
+    "gnumeric": { "program": "apps/Office/!Gnumeric/gnumeric", "argv": ["/apps/Office/!Gnumeric/gnumeric"], "until": "window", "wimp": true, "env": { "GDK_GL": "disable", "GSETTINGS_BACKEND": "memory", "NO_AT_BRIDGE": "1", "OSSYS_LOG_TO": "syslog:Gnumeric" } }
+  }
+}
