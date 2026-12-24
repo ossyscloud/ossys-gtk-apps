@@ -37,7 +37,8 @@
 # (system.profile, staged below: AutoSaveFile on, AutoSaveFilePeriod 2), and removes it when the document's window
 # closes. Its release puts the copy beside the document (<file>.bak~, "Untitled1.bak~" in the working directory);
 # here makeBackupName (xap_Frame.cpp) puts it in /home/!Boot/Recovery, as Edit's recovery copies are, and only while
-# /home is kept (statfs's f_type is CloudFS's or HostFS's: a Dropbox or a folder of the computer), else none is
+# /home is kept (statfs's f_type is CloudFS's or HostFS's: a Dropbox or a folder of the computer) and, since 24 Dec 2026
+# (the owner's decision), only for a document under /home on /home's own filing system or an untitled one, else none is
 # written: "abiword-<this AbiWord's mark>-<its window>-<the document's name>.abw", so that untitled documents and two of
 # one name never meet, nor those of an AbiWord of another session. The copy is also removed when the document is
 # saved (fileSave, at once; any other save at the next tick, which finds the document clean: XAP_Frame::dropBackup).
@@ -117,6 +118,8 @@ edit("src/wp/ap/gtk/ap_UnixPrefs.cpp", 'else lc_ctype = g_strdup("en_US");', 'el
 # (Backups in /home/!Boot/Recovery while /home is kept, none otherwise, and removed when the document is saved.)
 f = "src/af/xap/xp/xap_Frame.cpp"
 edit(f, '#include "xap_Frame.h"\n', """#include "xap_Frame.h"
+#include <stdlib.h>
+#include <sys/stat.h>
 #include <sys/statfs.h>
 #include <time.h>
 #include <unistd.h>
@@ -126,17 +129,33 @@ edit(f, "  backupName = oldName + ext;\n", """  // OSSys: in /home/!Boot/Recover
   struct statfs fs;
   if (statfs("/home", &fs) != 0 || (fs.f_type != 0x434c4653 && fs.f_type != 0x48534653))
     return UT_String();
+  // (Only for a document under /home, on /home's own filing system: none for one from a host folder, a memory folder or
+  // /tmp, whose text would otherwise go where the user did not put it. An untitled document is kept.)
+  if (m_pDoc->getFilename() && *m_pDoc->getFilename()) {
+    const char *named = m_pDoc->getFilename();
+    char *path = UT_go_path_is_uri(named) ? g_filename_from_uri(named, NULL, NULL) : g_strdup(named);
+    char *real = path ? realpath(path, NULL) : NULL;
+    if (path && !real) { char *dir = g_path_get_dirname(path); real = realpath(dir, NULL); g_free(dir); }
+    struct stat home, at;
+    bool ours = real && (!strncmp(real, "/home/", 6) || !strcmp(real, "/home")) && stat("/home", &home) == 0 && stat(real, &at) == 0 && at.st_dev == home.st_dev;
+    free(real);
+    g_free(path);
+    if (!ours) return UT_String();
+  }
   g_mkdir_with_parents("/home/!Boot/Recovery", 0700);
   static unsigned long mark = (unsigned long)time(NULL) ^ ((unsigned long)getpid() << 20);
   const char *slash = strrchr(oldName.c_str(), '/');
   char *leaf = g_uri_unescape_string(slash ? slash + 1 : oldName.c_str(), NULL);
+  // (A name unescaped to one holding '/', from a crafted URI, would name no file in Recovery.)
+  for (char *c = leaf; c && *c; c++) if (*c == '/') *c = '_';
   UT_String_sprintf(backupName, "/home/!Boot/Recovery/abiword-%lx-%lx-%s.abw", mark, (unsigned long)(uintptr_t)this, leaf ? leaf : "document");
   g_free(leaf);
 """)
 edit(f, "\tUT_String backupName = makeBackupName ( szExt );\n", """\tUT_String backupName = makeBackupName ( szExt );
 \tif (backupName.empty())
 \t{
-\t\t// (OSSys: /home is not kept, so no backup is.)
+\t\t// (OSSys: /home is not kept, or the document is not under it, so no backup is; one made before, under another name, goes.)
+\t\tdropBackup();
 \t\tm_bBackupInProgress = false;
 \t\treturn UT_OK;
 \t}
@@ -260,8 +279,8 @@ the reasons, and gives the configuration:
 - src/af/xap/xp/xap_Dialog.cpp: a cast of NULL to char becomes a cast of 0 (NULL is nullptr in C++ here).
 - src/wp/ap/gtk/ap_UnixPrefs.cpp: with no language in the locale, British English (en_GB), not en_US.
 - src/af/xap/xp/xap_Frame.cpp and .h, src/wp/ap/xp/ap_EditMethods.cpp: autosave's backups are kept in
-  /home/!Boot/Recovery, named so that none meet, and only while /home is kept; a backup is removed when its document
-  is saved (XAP_Frame::dropBackup). share/abiword-3.0/system.profile turns autosave on, every two minutes.
+  /home/!Boot/Recovery, named so that none meet (a '/' in a name becomes '_'), and only while /home is kept and for a
+  document under /home or an untitled one; a backup is removed when its document is saved (XAP_Frame::dropBackup). share/abiword-3.0/system.profile turns autosave on, every two minutes.
 Its configure script is made by the release's autogen-common.sh and autoreconf (Autoconf, Automake and Libtool, by
 OSSys's components/ossys-gnu/ports/autotools/build.sh, on the build machine). Files of OSSys's own (GPL-2.0-or-later), compiled
 with it: ossys/char-traits.h (std::char_traits<unsigned int>, which libc++ has not got, given to every C++ file),
