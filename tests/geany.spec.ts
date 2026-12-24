@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { boot, openTerminal, repo, textOf, typeCommand } from "@ossys/test-kit/e2e";
+import { FakeDropbox } from "@ossys/test-kit/dropbox";
 
 // The GTK applications on the X server on the desktop (components/ossys-lgpl/ports/gtk3/NOTES.md): Geany, Mousepad,
 // Gnumeric, AbiWord, Claws Mail and HexChat, each from Apps, each skipped when the image does not have it. Moved from the
@@ -81,6 +82,12 @@ test("Geany from Apps ▸ Programming: its window, typing, Save As, a C file col
   await page.keyboard.type("/home/note.txt");
   await page.screenshot({ path: test.info().outputPath("geany-2-save.png") });
   await page.keyboard.press("Enter");
+  // (Mousepad's chooser takes no Return in its name: its Save button, at the foot of its window.)
+  await page.waitForTimeout(3000);
+  if (await chooser.count()) {
+    const box = (await chooser.locator("canvas").boundingBox())!;
+    await page.mouse.click(box.x + box.width - 50, box.y + box.height - 24);
+  }
   await expect(chooser).toHaveCount(0, { timeout: 30_000 });
   await expect.poll(() => sh(page, term, "cat /home/note.txt"), { timeout: 30_000 }).toBe("hello from geany\n");
 
@@ -102,7 +109,7 @@ test("Geany from Apps ▸ Programming: its window, typing, Save As, a C file col
   if ((await sh(page, term, "test -x /usr/bin/clang && echo yes || echo no")).includes("yes")) {
     await geany.locator(".titlebar .title").click();
     await page.keyboard.press("F8");
-    await expect.poll(() => sh(page, term, "test -s /home/hello.o && echo built || echo not yet"), { timeout: 300_000, intervals: [5_000] }).toBe("built\n");
+    await expect.poll(() => sh(page, term, "test -s /home/hello.o && echo built || echo not yet"), { timeout: 300_000, intervals: [5_000] }).toBe("built\n").catch(async (e) => { await page.screenshot({ path: "/workspace/.cache/s1/rebuilt.png" }); throw e; });
     await page.screenshot({ path: test.info().outputPath("geany-3-compiled.png") });
   } else console.log("no clang in the image: Build ▸ Compile not tried");
 });
@@ -194,6 +201,12 @@ test("Mousepad from Apps ▸ Programming: its window, typing, Save As", async ({
   await page.keyboard.press("Control+KeyA");
   await page.keyboard.type("/home/pad.txt");
   await page.keyboard.press("Enter");
+  // (Mousepad's chooser takes no Return in its name: its Save button, at the foot of its window.)
+  await page.waitForTimeout(3000);
+  if (await chooser.count()) {
+    const box = (await chooser.locator("canvas").boundingBox())!;
+    await page.mouse.click(box.x + box.width - 50, box.y + box.height - 24);
+  }
   await expect(chooser).toHaveCount(0, { timeout: 30_000 });
   await expect.poll(() => sh(page, term, "cat /home/pad.txt; echo"), { timeout: 30_000 }).toMatch(/^hello from mousepad ?\n?\n$/);
   await expect(pad.locator(".title")).toHaveText(/pad\.txt/, { timeout: 30_000 });
@@ -261,6 +274,12 @@ test("Gnumeric from Apps ▸ Office: a typed formula computes, its value is copi
   await page.keyboard.press("Control+KeyA");
   await page.keyboard.type("/home/sheet.gnumeric");
   await page.keyboard.press("Enter");
+  // (Mousepad's chooser takes no Return in its name: its Save button, at the foot of its window.)
+  await page.waitForTimeout(3000);
+  if (await chooser.count()) {
+    const box = (await chooser.locator("canvas").boundingBox())!;
+    await page.mouse.click(box.x + box.width - 50, box.y + box.height - 24);
+  }
   await expect(chooser).toHaveCount(0, { timeout: 30_000 });
   // The file holds the number and the formula: ssconvert computes the same.
   await expect.poll(() => sh(page, term, "ssconvert /home/sheet.gnumeric /home/sheet.csv 2>/dev/null; cat /home/sheet.csv"), { timeout: 60_000 }).toBe("6\n45\n");
@@ -316,6 +335,12 @@ test("AbiWord opens an RTF file and shows its text; Save As writes .abw", async 
   // (The chooser takes a moment to have the name in its field before Return; at once, Return was missed once.)
   await page.waitForTimeout(1500);
   await page.keyboard.press("Enter");
+  // (Mousepad's chooser takes no Return in its name: its Save button, at the foot of its window.)
+  await page.waitForTimeout(3000);
+  if (await chooser.count()) {
+    const box = (await chooser.locator("canvas").boundingBox())!;
+    await page.mouse.click(box.x + box.width - 50, box.y + box.height - 24);
+  }
   await expect(chooser).toHaveCount(0, { timeout: 30_000 });
   await expect.poll(() => sh(page, term, "grep -c 'Hello RTF' /home/t.abw; grep -c '<abiword' /home/t.abw"), { timeout: 60_000 }).toBe("1\n1\n");
 
@@ -481,3 +506,303 @@ test("HexChat from Apps ▸ Internet: its Network List on first start; through t
     await new Promise((r) => irc.server.close(r));
   }
 });
+
+// ---- Suspend and Resume (docs/checkpoint.md): Geany and Mousepad are built without Asyncify but at their waits
+// (ADR 0099), so a suspend freezes them exactly only there. /home is a stand-in for Dropbox served by the test, which
+// outlives a reload, as the base's Suspend test has it.
+const DROPBOX_PORT = 4197;
+
+/** Boots with /home in the stand-in for Dropbox, connected, and waits until /home/!Boot has been acted on. */
+async function homeInDropbox(page: Page, dropbox: FakeDropbox) {
+  const at = `http://localhost:${DROPBOX_PORT}`;
+  await page.addInitScript((at) => localStorage.setItem("ossys-storage-dev", JSON.stringify({ appKey: "test-key", authorize: `${at}/oauth2/authorize`, api: at, content: at, home: "dropbox" })), at);
+  await boot(page);
+  const connect = page.locator(".window.ask-open");
+  await expect(connect).toContainText("Connect this browser to it?", { timeout: 30_000 });
+  const popup = page.waitForEvent("popup");
+  await connect.locator("button", { hasText: "Connect" }).click();
+  await popup;
+  await expect.poll(() => dropbox.text("/!Boot/Choices/Desktop.json") ?? null, { timeout: 30_000 }).toMatch(/^\{/);
+}
+
+/** OSSys ▸ Suspend...: its form, once it says what each task would do. */
+async function askSuspend(page: Page): Promise<Locator> {
+  await page.locator('#iconbar .icon[data-icon-name="OSSys"]').click({ button: "right", timeout: 30_000 });
+  await page.locator('.menu .entry[data-text="Suspend..."]').click({ timeout: 30_000 });
+  const form = page.locator('.window[data-kind="form"]').filter({ has: page.locator(".title", { hasText: "Suspend session" }) });
+  await expect(form).toContainText("Kept in /home/!Boot/snapshots", { timeout: 60_000 });
+  return form;
+}
+
+/** Suspends the session as `name`: what Suspend...'s form said of each task, and what the page said was not kept ("" for nothing). */
+async function suspend(page: Page, name: string): Promise<{ form: string; lost: string }> {
+  const form = await askSuspend(page);
+  const said = (await form.textContent()) ?? "";
+  await form.locator("input").first().fill(name, { timeout: 30_000 });
+  await form.locator("button", { hasText: "Suspend" }).click({ timeout: 30_000 });
+  await expect(page.locator("#status")).toHaveText(`Session '${name}' suspended.`, { timeout: 120_000 });
+  const lost = page.locator("#sessions .lost");
+  return { form: said, lost: (await lost.count()) ? ((await lost.textContent()) ?? "") : "" };
+}
+
+/** Reloads, and resumes the session `name` from the chooser once /home is connected again. */
+async function resume(page: Page, name: string) {
+  await page.reload();
+  const chooser = page.locator("#sessions.chooser");
+  const entry = chooser.locator(".list li").filter({ has: page.locator(".name", { hasText: new RegExp(`^${name}$`) }) });
+  await expect(entry).toHaveCount(1, { timeout: 90_000 });
+  await entry.click({ timeout: 30_000 });
+  await chooser.locator('.buttons button[data-do="resume"]').click({ timeout: 30_000 });
+  await expect(chooser).toHaveCount(0, { timeout: 180_000 });
+}
+
+/** A canvas's picture, one pixel in each 3 by 3 (0xRRGGBB), and how many of two pictures' pixels differ (a caret blinks). */
+const picture = (canvas: Locator) => canvas.evaluate((c) => {
+  const el = c as HTMLCanvasElement, d = el.getContext("2d")!.getImageData(0, 0, el.width, el.height).data, out: number[] = [el.width, el.height];
+  for (let y = 0; y < el.height; y += 3) for (let x = 0; x < el.width; x += 3) { const i = (y * el.width + x) * 4; out.push((d[i]! << 16) | (d[i + 1]! << 8) | d[i + 2]!); }
+  return out;
+});
+const differing = (a: number[], b: number[]) => { let n = Math.abs(a.length - b.length); for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) n++; return n; };
+
+const canvasWindow = (page: Page, title: RegExp) => page.locator('.window[data-kind="canvas"]').filter({ has: page.locator(".title", { hasText: title }) });
+const terminalWindow = (page: Page) => page.locator('.window[data-kind="terminal"]').filter({ has: page.locator(".title", { hasText: /^Terminal$/ }) }).first();
+
+/** Whether the program `pattern` names (pgrep -f) is the process `pid` again after a resume; if not, what the system said of the resume. */
+async function samePid(page: Page, pattern: string, pid: string): Promise<boolean> {
+  const now = await sh(page, terminalWindow(page), `pgrep -f '${pattern}'`);
+  if (now !== pid) console.log(`${pattern}: pid ${pid.trim()} before, ${now.trim() || "none"} after; ${await sh(page, terminalWindow(page), "dmesg | grep -i -E 'resum|thaw|again|refus|not kept|busy' | tail -8")}`);
+  return now === pid;
+}
+
+/** An application started from Apps ▸ Programming, its window drawn, in a session with /home in the stand-in for Dropbox, the Terminal window behind; its window, canvas and pid. */
+async function started(page: Page, dropbox: FakeDropbox, app: "Geany" | "Mousepad") {
+  await homeInDropbox(page, dropbox);
+  const term = await openTerminal(page);
+  await moveTo(page, term, 1000, 600);
+  const program = `/apps/Programming/!${app}/${app.toLowerCase()}`;
+  test.skip(!(await sh(page, term, `test -x '${program}' && echo yes || echo no`)).includes("yes"), `no ${app} in the image`);
+  const closeViewers = await openApp(page, "Programming", `!${app}`);
+  const win = canvasWindow(page, new RegExp(`${app}$`));
+  await expect(win).toBeVisible({ timeout: 180_000 });
+  await closeViewers();
+  const canvas = win.locator("canvas");
+  const size = await canvas.evaluate((c) => [(c as HTMLCanvasElement).width, (c as HTMLCanvasElement).height]);
+  await expect.poll(async () => new Set(await rgb(canvas, 0, 0, size[0]!, size[1]!)).size, { timeout: 60_000 }).toBeGreaterThan(20);
+  const pid = await sh(page, term, `pgrep -f '${app}/${app.toLowerCase()}'`);
+  expect(pid).toMatch(/^\d+\n$/);
+  return { win, canvas, pid };
+}
+
+/** "kept" typed into the editor's new document (a click at `at` in its canvas), and the caret put before it. */
+async function typeKept(page: Page, win: Locator, at: { x: number; y: number }) {
+  const box = (await win.locator("canvas").boundingBox())!;
+  await page.mouse.click(box.x + at.x, box.y + at.y);
+  await page.keyboard.type("kept");
+  await page.keyboard.press("Home");
+  await expect(win.locator(".title")).toHaveText(/^\*/, { timeout: 30_000 });
+}
+
+/**
+ * After a resume: the editor given the keyboard by its title bar, "x" typed at the caret, undone twice and done again
+ * twice (`redo` its key), then saved as `path` through its Save As (`saveAs`, the chooser's title); the file is "xkept".
+ */
+async function typeUndoSave(page: Page, win: Locator, path: string, redo = "Control+KeyY", saveAs = /^Save File$/) {
+  await win.locator(".titlebar .title").click();
+  await page.keyboard.type("x");
+  for (const k of ["Control+KeyZ", "Control+KeyZ", redo, redo]) { await page.keyboard.press(k); await page.waitForTimeout(300); }
+  await page.keyboard.press("Control+Shift+KeyS");
+  const chooser = canvasWindow(page, saveAs);
+  await expect(chooser).toBeVisible({ timeout: 60_000 });
+  await page.waitForTimeout(1000);
+  await page.keyboard.press("Control+KeyA");
+  await page.keyboard.type(path);
+  await page.keyboard.press("Enter");
+  // (Mousepad's chooser takes no Return in its name: its Save button, at the foot of its window.)
+  await page.waitForTimeout(3000);
+  if (await chooser.count()) {
+    const box = (await chooser.locator("canvas").boundingBox())!;
+    await page.mouse.click(box.x + box.width - 50, box.y + box.height - 24);
+  }
+  await expect(chooser).toHaveCount(0, { timeout: 30_000 }).catch(async (e) => { await page.screenshot({ path: "/workspace/.cache/s1/save.png" }); throw e; });
+  await expect.poll(() => sh(page, terminalWindow(page), `cat ${path}; echo .`), { timeout: 30_000 }).toMatch(/^xkept\n?\.\n$/).catch(async (e) => { await page.screenshot({ path: "/workspace/.cache/s1/saved.png" }); throw e; });
+}
+
+/** The window a program opened last (a dialog, a menu), once there is one more than `before`. */
+async function opened(page: Page, before: number): Promise<{ win: Locator; title: RegExp }> {
+  await expect(page.locator('.window[data-kind="canvas"]')).toHaveCount(before + 1, { timeout: 60_000 });
+  const title = (await page.locator('.window[data-kind="canvas"]').last().locator(".title").textContent()) ?? "";
+  const exact = new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
+  return { win: canvasWindow(page, exact), title: exact };
+}
+
+// Twenty cycles of the first (OSSYS_SUSPEND_CYCLES=20) to catch a rare miss; two by default.
+test("Geany suspended at rest with an unsaved document comes back exactly, again and again: its text, caret, undo history and window, the same process, and goes on", async ({ page }) => {
+  const cycles = Number(process.env.OSSYS_SUSPEND_CYCLES ?? 2);
+  test.setTimeout(300_000 + cycles * 240_000);
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  const dropbox = new FakeDropbox();
+  const server = await dropbox.listen(DROPBOX_PORT);
+  try {
+    const { win: geany, canvas, pid } = await started(page, dropbox, "Geany");
+    await typeKept(page, geany, { x: 400, y: 180 });
+    await page.waitForTimeout(1000);
+    const before = await picture(canvas);
+    const outcomes: string[] = [];
+    for (let i = 1; i <= cycles; i++) {
+      const name = `Geany at rest ${i}`;
+      const { form, lost } = await suspend(page, name);
+      await resume(page, name);
+      await expect(geany).toBeVisible({ timeout: 60_000 });
+      const same = await samePid(page, "Geany/geany", pid);
+      outcomes.push(same && /geany: resumes as it is/i.test(form) && !lost ? "exact" : `started again (${lost || form})`);
+      console.log(`cycle ${i}: ${outcomes.at(-1)}`);
+      if (!same) break;
+      // (Its picture as it was, once it has the keyboard again: the Terminal had it for the check of its pid.)
+      if (i === 1) {
+        await geany.locator(".titlebar .title").click();
+        await expect.poll(async () => differing(before, await picture(canvas)), { timeout: 30_000 }).toBeLessThan(100);
+      }
+    }
+    console.log(`Geany at rest: ${outcomes.filter((o) => o === "exact").length} of ${outcomes.length} cycles exact`);
+    expect(outcomes).toEqual(Array(cycles).fill("exact"));
+    await typeUndoSave(page, geany, "/home/rest.txt");
+  } finally {
+    server.close();
+  }
+});
+
+test("Geany suspended with a modal dialog open (the question whether to save, the file chooser) comes back with it, its document kept; a menu open is closed by the press on Suspend", async ({ page }) => {
+  test.setTimeout(1_200_000);
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  const dropbox = new FakeDropbox();
+  const server = await dropbox.listen(DROPBOX_PORT);
+  try {
+    const { win: geany, pid } = await started(page, dropbox, "Geany");
+    await typeKept(page, geany, { x: 400, y: 180 });
+    const count = await page.locator('.window[data-kind="canvas"]').count();
+    // Each in a dialog's own main loop (gtk_dialog_run) but the menu: Close (Ctrl+W) of the unsaved document asks; Open
+    // (Ctrl+O) is GTK's file chooser; the File menu clicked.
+    for (const [what, open] of [
+      ["the question", async () => { await geany.locator(".titlebar .title").click(); await page.keyboard.press("Control+KeyW"); }],
+      ["the file chooser", async () => { await geany.locator(".titlebar .title").click(); await page.keyboard.press("Control+KeyO"); }],
+      ["the File menu", async () => { const box = (await geany.locator("canvas").boundingBox())!; await page.mouse.click(box.x + 19, box.y + 12); }],
+    ] as const) {
+      await open();
+      const dialog = await opened(page, count);
+      await page.waitForTimeout(2000);
+      if (what === "the File menu") {
+        // (A menu holds the pointer: the first press elsewhere, here on the form's Suspend, goes to GTK, which closes the
+        // menu, as on Linux. Then the form is there to use.)
+        const form = await askSuspend(page);
+        const at = (await form.locator("button", { hasText: "Suspend" }).boundingBox())!;
+        await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+        await expect(page.locator('.window[data-kind="canvas"]'), what).toHaveCount(count, { timeout: 30_000 });
+        await form.locator("button", { hasText: "Cancel" }).click({ timeout: 30_000 });
+        await expect(form).toHaveCount(0, { timeout: 30_000 });
+        const { form: said, lost } = await suspend(page, "Geany after its menu");
+        expect(said, what).toMatch(/geany: resumes as it is/i);
+        expect(lost, what).toBe("");
+        await resume(page, "Geany after its menu");
+        await expect(geany, what).toBeVisible({ timeout: 60_000 });
+        expect(await samePid(page, "Geany/geany", pid), what).toBe(true);
+        continue;
+      }
+      const { form, lost } = await suspend(page, `Geany with ${what}`);
+      expect(form, what).toMatch(/geany: resumes as it is/i);
+      expect(lost, what).toBe("");
+      await resume(page, `Geany with ${what}`);
+      await expect(dialog.win, what).toBeVisible({ timeout: 60_000 });
+      expect(await samePid(page, "Geany/geany", pid), what).toBe(true);
+      // Escape in it: it goes, and the document stays, unsaved.
+      await dialog.win.locator(".titlebar .title").click().catch(() => {});
+      await page.keyboard.press("Escape");
+      await expect(page.locator('.window[data-kind="canvas"]'), what).toHaveCount(count, { timeout: 30_000 });
+    }
+    await typeUndoSave(page, geany, "/home/asked.txt");
+  } finally {
+    server.close();
+  }
+});
+
+test("Geany suspended while it builds (a child with a pipe to it) comes back exactly without the compiler, which is not resumed, and goes on", async ({ page }) => {
+  test.setTimeout(900_000);
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  const dropbox = new FakeDropbox();
+  const server = await dropbox.listen(DROPBOX_PORT);
+  try {
+    const { win: geany, pid } = await started(page, dropbox, "Geany");
+    test.skip(!(await sh(page, terminalWindow(page), "test -x /usr/bin/clang && echo yes || echo no")).includes("yes"), "no clang in the image");
+    // A C file long enough to compile for a while, opened, and Build ▸ Compile (F8).
+    await sh(page, terminalWindow(page), String.raw`{ for i in $(seq 1 4000); do printf 'int f%d(int x) { return x * %d + 1; }\n' $i $i; done; echo 'int main(void) { return f4000(3) != 0; }'; } > /home/long.c; rm -f /home/long.o`);
+    await geany.locator(".titlebar .title").click();
+    await page.keyboard.press("Control+KeyO");
+    const chooser = canvasWindow(page, /^Open File$/);
+    await expect(chooser).toBeVisible({ timeout: 60_000 });
+    await page.waitForTimeout(1000);
+    await page.keyboard.type("/home/long.c");
+    await page.waitForTimeout(500);
+    await page.keyboard.press("Enter");
+    await expect(geany.locator(".title")).toHaveText(/long\.c/, { timeout: 30_000 });
+    await geany.locator(".titlebar .title").click();
+    await page.keyboard.press("F8");
+    await expect.poll(() => sh(page, terminalWindow(page), `pgrep -P ${pid.trim()} >/dev/null && echo compiling || echo not`), { timeout: 60_000, intervals: [200] }).toBe("compiling\n").catch(async (e) => { await page.screenshot({ path: "/workspace/.cache/s1/build.png" }); throw e; });
+    console.log(`children: ${await sh(page, terminalWindow(page), `for c in $(pgrep -P ${pid.trim()}); do cat /proc/$c/cmdline | tr '\\0' ' '; echo; pgrep -a -P $c; done`)}`);
+    const { form, lost } = await suspend(page, "Geany building");
+    console.log(`building: ${form} / ${lost}`);
+    expect(form).toMatch(/geany: resumes as it is/i);
+    await resume(page, "Geany building");
+    await expect(geany).toBeVisible({ timeout: 60_000 });
+    expect(await samePid(page, "Geany/geany", pid)).toBe(true);
+    // It goes on: F8 again compiles it to the end.
+    await geany.locator(".titlebar .title").click();
+    await page.keyboard.press("F8");
+    await expect.poll(() => sh(page, terminalWindow(page), "test -s /home/long.o && echo built || echo not yet"), { timeout: 300_000, intervals: [5_000] }).toBe("built\n").catch(async (e) => { await page.screenshot({ path: "/workspace/.cache/s1/rebuilt.png" }); throw e; });
+  } finally {
+    server.close();
+  }
+});
+
+test("Mousepad suspended at rest, with a modal dialog open (the question whether to save), and with its saved file watched, comes back exactly each time, its document kept", async ({ page }) => {
+  test.setTimeout(1_200_000);
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  const dropbox = new FakeDropbox();
+  const server = await dropbox.listen(DROPBOX_PORT);
+  try {
+    const { win: pad, pid } = await started(page, dropbox, "Mousepad");
+    await typeKept(page, pad, { x: 100, y: 100 });
+    const count = await page.locator('.window[data-kind="canvas"]').count();
+    for (const what of ["nothing", "the question"]) {
+      const dialog = what === "nothing" ? null : (await (async () => { await pad.locator(".titlebar .title").click(); await page.keyboard.press("Control+KeyW"); })(), await opened(page, count));
+      await page.waitForTimeout(2000);
+      const { form, lost } = await suspend(page, `Mousepad with ${what} open`);
+      expect(form, what).toMatch(/mousepad: resumes as it is/i);
+      expect(lost, what).toBe("");
+      await resume(page, `Mousepad with ${what} open`);
+      await expect(pad, what).toBeVisible({ timeout: 60_000 });
+      expect(await samePid(page, "Mousepad/mousepad", pid), what).toBe(true);
+      if (dialog) {
+        await expect(dialog.win, what).toBeVisible({ timeout: 60_000 });
+        await dialog.win.locator(".titlebar .title").click();
+        await page.keyboard.press("Escape");
+        await expect(page.locator('.window[data-kind="canvas"]'), what).toHaveCount(count, { timeout: 30_000 });
+      }
+    }
+    await typeUndoSave(page, pad, "/home/pad-kept.txt", "Control+KeyY", /^Save As$/);
+    // Saved, its file watched (GIO's monitor, through inotify): suspended again, and the same.
+    const ask = await askSuspend(page);
+    if (!/mousepad: resumes as it is/i.test((await ask.textContent()) ?? "")) console.log(await sh(page, terminalWindow(page), "for p in /proc/[0-9]*; do echo \"${p#/proc/} $(grep -E '^PPid' $p/status) $(tr '\\0' ' ' < $p/cmdline | cut -c1-80)\"; done; dmesg | tail -20"));
+    await ask.locator("button", { hasText: "Cancel" }).click({ timeout: 30_000 });
+    const { form, lost } = await suspend(page, "Mousepad after saving");
+    expect(form).toMatch(/mousepad: resumes as it is/i);
+    expect(lost).toBe("");
+    await resume(page, "Mousepad after saving");
+    await expect(pad).toBeVisible({ timeout: 60_000 });
+    expect(await samePid(page, "Mousepad/mousepad", pid)).toBe(true);
+  } finally {
+    server.close();
+  }
+});
+
+
+
+
