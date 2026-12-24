@@ -48,7 +48,7 @@ build="$ports/geany-build"
 # rebuild: packages/cli/src/freeze-build.ts does nothing when its output is newer than the list.)
 freeze() { node "$repo/packages/cli/src/freeze-build.ts" "$build/geany-linked" "$here/geany.freeze" "$1"; }
 m_up_to_date geany gtk3 glib enchant cairo-sjlj gdk-pixbuf-sjlj sjlj-libs "$(port gnuplot)/nofork.c" "$here/staticdl.c" "$here/plugins.ts" "$(port common)/logto.c" "$gtk3/link.sh" "$here/scintilla-position.patch" \
-  "$here/gtk-libraries.sh" && [ -f "$stage/geany" ] && [ -f "$build/geany-linked" ] && { freeze "$stage/geany"; exit 0; }
+  "$here/gtk-libraries.sh" && [ -f "$stage/geany" ] && [ -f "$build/geany-linked" ] && { freeze "$stage/geany"; [ -f "$here/geany.freeze" ] && install -m 644 "$here/geany.freeze" "$stage/doc/ossys/"; exit 0; }
 
 export PKG_CONFIG="$pkgconfig --static"
 export CXX="$repo/toolchains/musl/ossys-c++ -fexceptions"

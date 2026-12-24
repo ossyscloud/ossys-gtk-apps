@@ -38,7 +38,7 @@ linked="$ports/mousepad-linked"
 # rebuild: packages/cli/src/freeze-build.ts does nothing when its output is newer than the list.)
 freeze() { node "$repo/packages/cli/src/freeze-build.ts" "$linked" "$here/mousepad.freeze" "$1"; }
 m_up_to_date mousepad gtk3 glib gtksourceview gspell cairo-sjlj gdk-pixbuf-sjlj sjlj-libs "$(port gnuplot)/nofork.c" "$gtk3/link.sh" "$(port common)/logto.c" "$here/plugins.c" "$(port geany)/staticdl.c" \
-  "$(port geany)/gtk-libraries.sh" && [ -f "$stage/mousepad" ] && [ -f "$linked" ] && { freeze "$stage/mousepad"; exit 0; }
+  "$(port geany)/gtk-libraries.sh" && [ -f "$stage/mousepad" ] && [ -f "$linked" ] && { freeze "$stage/mousepad"; [ -f "$here/mousepad.freeze" ] && install -m 644 "$here/mousepad.freeze" "$stage/doc/ossys/"; exit 0; }
 
 url=https://archive.xfce.org/src/apps/mousepad/0.7/mousepad-0.7.0.tar.xz sha=e86c59feb08126d4cace368432c16b2dee8e519aaca8a9d2b409ae1cdd200802
 src="$(fetch "$url" "$sha")"
