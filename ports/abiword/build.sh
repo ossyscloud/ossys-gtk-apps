@@ -38,8 +38,9 @@
 # closes. Its release puts the copy beside the document (<file>.bak~, "Untitled1.bak~" in the working directory);
 # here makeBackupName (xap_Frame.cpp) puts it in /home/!Boot/Recovery, as Edit's recovery copies are, and only while
 # /home is kept (statfs's f_type is CloudFS's or HostFS's: a Dropbox or a folder of the computer) and, since 24 Dec 2026
-# (the owner's decision), only for a document under /home on /home's own filing system or an untitled one, else none is
-# written: "abiword-<this AbiWord's mark>-<its window>-<the document's name>.abw", so that untitled documents and two of
+# (the owner's decision), only for a document under /home on /home's own filing system, else none is written (an
+# untitled document has none since 24 Dec 2026: its copy would be the only plain text of it in the storage, and
+# AbiWord cannot reach the sealing Edit's untitled copies have, so it keeps none, the owner's to decide otherwise): "abiword-<this AbiWord's mark>-<its window>-<the document's name>.abw", so that untitled documents and two of
 # one name never meet, nor those of an AbiWord of another session. The copy is also removed when the document is
 # saved (fileSave, at once; any other save at the next tick, which finds the document clean: XAP_Frame::dropBackup).
 # AbiWord offers nothing at its next start: the Filer says once that backups are there, and shows the directory.
@@ -130,8 +131,10 @@ edit(f, "  backupName = oldName + ext;\n", """  // OSSys: in /home/!Boot/Recover
   if (statfs("/home", &fs) != 0 || (fs.f_type != 0x434c4653 && fs.f_type != 0x48534653))
     return UT_String();
   // (Only for a document under /home, on /home's own filing system: none for one from a host folder, a memory folder or
-  // /tmp, whose text would otherwise go where the user did not put it. An untitled document is kept.)
-  if (m_pDoc->getFilename() && *m_pDoc->getFilename()) {
+  // /tmp, whose text would otherwise go where the user did not put it; nor for an untitled one, which would be its only
+  // plain text in the storage: Edit seals its untitled copies, which AbiWord cannot.)
+  if (!m_pDoc->getFilename() || !*m_pDoc->getFilename()) return UT_String();
+  {
     const char *named = m_pDoc->getFilename();
     char *path = UT_go_path_is_uri(named) ? g_filename_from_uri(named, NULL, NULL) : g_strdup(named);
     char *real = path ? realpath(path, NULL) : NULL;
@@ -280,7 +283,7 @@ the reasons, and gives the configuration:
 - src/wp/ap/gtk/ap_UnixPrefs.cpp: with no language in the locale, British English (en_GB), not en_US.
 - src/af/xap/xp/xap_Frame.cpp and .h, src/wp/ap/xp/ap_EditMethods.cpp: autosave's backups are kept in
   /home/!Boot/Recovery, named so that none meet (a '/' in a name becomes '_'), and only while /home is kept and for a
-  document under /home or an untitled one; a backup is removed when its document is saved (XAP_Frame::dropBackup). share/abiword-3.0/system.profile turns autosave on, every two minutes.
+  document under /home (none for an untitled one); a backup is removed when its document is saved (XAP_Frame::dropBackup). share/abiword-3.0/system.profile turns autosave on, every two minutes.
 Its configure script is made by the release's autogen-common.sh and autoreconf (Autoconf, Automake and Libtool, by
 OSSys's components/ossys-gnu/ports/autotools/build.sh, on the build machine). Files of OSSys's own (GPL-2.0-or-later), compiled
 with it: ossys/char-traits.h (std::char_traits<unsigned int>, which libc++ has not got, given to every C++ file),
