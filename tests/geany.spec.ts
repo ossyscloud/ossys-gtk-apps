@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { boot, openTerminal, repo, textOf, typeCommand } from "@ossys/test-kit/e2e";
+import { boot, openTerminal, repo, textOf } from "@ossys/test-kit/e2e";
 import { FakeDropbox } from "@ossys/test-kit/dropbox";
 
 // The GTK applications on the X server on the desktop (components/ossys-lgpl/ports/gtk3/NOTES.md): Geany, Mousepad,
@@ -11,9 +11,27 @@ import { FakeDropbox } from "@ossys/test-kit/dropbox";
 // ossys-lgpl's (components/ossys-lgpl/tests/gtk.spec.ts).
 
 /** A command in the Terminal, which first takes the keyboard back (an X window that opens takes it). */
+// (Ended by a mark of its own, which the shell prints as it is not typed: the same command typed again and again, once
+// the terminal scrolls, cannot be told from the last time it was typed by what is on the screen, and its answer was
+// once read before it came.)
+let shCount = 0;
 async function sh(page: Page, win: Locator, line: string, timeout = 30_000): Promise<string> {
   await win.locator(".titlebar .title").click();
-  return typeCommand(page, textOf(win), line, timeout);
+  const n = ++shCount, typed = `@$((6*7))@${n}`, printed = `@42@${n}`;
+  const text = textOf(win);
+  await expect(text).toHaveText(/\$ ?$/, { timeout });
+  // (After a command put in the background, "&" already ends it: "&;" would be an error.)
+  await page.keyboard.type(`${line}${/&\s*$/.test(line) ? " " : "; "}echo ${typed}`);
+  await page.keyboard.press("Enter");
+  const squash = (s: string) => s.replace(/\s+/g, "");
+  let now = "";
+  await expect(async () => {
+    now = (await text.textContent()) ?? "";
+    // (The mark, then the next prompt.)
+    expect(squash(now)).toMatch(new RegExp(`${printed}[^$]{0,60}\\$$`));
+  }).toPass({ timeout });
+  const end = now.lastIndexOf(printed), from = now.lastIndexOf(typed, end);
+  return from < 0 ? now.slice(0, end) : now.slice(from + typed.length, end).replace(/^\r?\n/, "");
 }
 
 /** Drags a window by its title bar to a place on the desktop. */
@@ -109,7 +127,7 @@ test("Geany from Apps ▸ Programming: its window, typing, Save As, a C file col
   if ((await sh(page, term, "test -x /usr/bin/clang && echo yes || echo no")).includes("yes")) {
     await geany.locator(".titlebar .title").click();
     await page.keyboard.press("F8");
-    await expect.poll(() => sh(page, term, "test -s /home/hello.o && echo built || echo not yet"), { timeout: 300_000, intervals: [5_000] }).toBe("built\n").catch(async (e) => { await page.screenshot({ path: "/workspace/.cache/s1/rebuilt.png" }); throw e; });
+    await expect.poll(() => sh(page, term, "test -s /home/hello.o && echo built || echo not yet"), { timeout: 300_000, intervals: [5_000] }).toBe("built\n").catch(async (e) => { await page.screenshot({ path: test.info().outputPath("rebuilt.png") }); throw e; });
     await page.screenshot({ path: test.info().outputPath("geany-3-compiled.png") });
   } else console.log("no clang in the image: Build ▸ Compile not tried");
 });
@@ -569,8 +587,11 @@ const terminalWindow = (page: Page) => page.locator('.window[data-kind="terminal
 
 /** Whether the program `pattern` names (pgrep -f) is the process `pid` again after a resume; if not, what the system said of the resume. */
 async function samePid(page: Page, pattern: string, pid: string): Promise<boolean> {
-  const now = await sh(page, terminalWindow(page), `pgrep -f '${pattern}'`);
-  if (now !== pid) console.log(`${pattern}: pid ${pid.trim()} before, ${now.trim() || "none"} after; ${await sh(page, terminalWindow(page), "dmesg | grep -i -E 'resum|thaw|again|refus|not kept|busy' | tail -8")}`);
+  // (Asked again until the answer is whole: a line typed into the Terminal in the first moments after a resume has been
+  // seen to reach its shell cut short, see the Stage 1 report.)
+  let now = "";
+  await expect.poll(async () => (now = await sh(page, terminalWindow(page), `pgrep -f '${pattern}'`, 10_000).catch(() => "?")), { timeout: 60_000, intervals: [1_000] }).toMatch(/^(\d+\n)*$/);
+  if (now !== pid) console.log(`${pattern}: pid ${pid.trim()} before, ${now.trim() || "none"} after; ${await sh(page, terminalWindow(page), "dmesg | grep -i -E 'resum|thaw|again|refus|not kept|busy|trapped|crashed' | tail -8; sleep 1; logread | grep -E 'resumed program' | tail -3")}`);
   return now === pid;
 }
 
@@ -623,8 +644,8 @@ async function typeUndoSave(page: Page, win: Locator, path: string, redo = "Cont
     const box = (await chooser.locator("canvas").boundingBox())!;
     await page.mouse.click(box.x + box.width - 50, box.y + box.height - 24);
   }
-  await expect(chooser).toHaveCount(0, { timeout: 30_000 }).catch(async (e) => { await page.screenshot({ path: "/workspace/.cache/s1/save.png" }); throw e; });
-  await expect.poll(() => sh(page, terminalWindow(page), `cat ${path}; echo .`), { timeout: 30_000 }).toMatch(/^xkept\n?\.\n$/).catch(async (e) => { await page.screenshot({ path: "/workspace/.cache/s1/saved.png" }); throw e; });
+  await expect(chooser).toHaveCount(0, { timeout: 30_000 }).catch(async (e) => { await page.screenshot({ path: test.info().outputPath("save.png") }); throw e; });
+  await expect.poll(() => sh(page, terminalWindow(page), `cat ${path}; echo .`), { timeout: 30_000 }).toMatch(/^xkept\n?\.\n$/).catch(async (e) => { await page.screenshot({ path: test.info().outputPath("saved.png") }); throw e; });
 }
 
 /** The window a program opened last (a dialog, a menu), once there is one more than `before`. */
@@ -635,26 +656,28 @@ async function opened(page: Page, before: number): Promise<{ win: Locator; title
   return { win: canvasWindow(page, exact), title: exact };
 }
 
-// Twenty cycles of the first (OSSYS_SUSPEND_CYCLES=20) to catch a rare miss; two by default.
-test("Geany suspended at rest with an unsaved document comes back exactly, again and again: its text, caret, undo history and window, the same process, and goes on", async ({ page }) => {
+// Twenty cycles of the first (OSSYS_SUSPEND_CYCLES=20) to catch a rare miss; two by default. Of Mousepad with
+// OSSYS_SUSPEND_APP=Mousepad.
+const restApp = process.env.OSSYS_SUSPEND_APP === "Mousepad" ? "Mousepad" : "Geany";
+test(`${restApp} suspended at rest with an unsaved document comes back exactly, again and again: its text, caret, undo history and window, the same process, and goes on`, async ({ page }) => {
   const cycles = Number(process.env.OSSYS_SUSPEND_CYCLES ?? 2);
   test.setTimeout(300_000 + cycles * 240_000);
   await page.setViewportSize({ width: 1600, height: 1000 });
   const dropbox = new FakeDropbox();
   const server = await dropbox.listen(DROPBOX_PORT);
   try {
-    const { win: geany, canvas, pid } = await started(page, dropbox, "Geany");
+    const { win: geany, canvas, pid } = await started(page, dropbox, restApp);
     await typeKept(page, geany, { x: 400, y: 180 });
     await page.waitForTimeout(1000);
     const before = await picture(canvas);
     const outcomes: string[] = [];
     for (let i = 1; i <= cycles; i++) {
-      const name = `Geany at rest ${i}`;
+      const name = `${restApp} at rest ${i}`;
       const { form, lost } = await suspend(page, name);
       await resume(page, name);
       await expect(geany).toBeVisible({ timeout: 60_000 });
-      const same = await samePid(page, "Geany/geany", pid);
-      outcomes.push(same && /geany: resumes as it is/i.test(form) && !lost ? "exact" : `started again (${lost || form})`);
+      const same = await samePid(page, `${restApp}/${restApp.toLowerCase()}`, pid);
+      outcomes.push(same && new RegExp(`${restApp}: resumes as it is`, "i").test(form) && !lost ? "exact" : `started again (${lost || form})`);
       console.log(`cycle ${i}: ${outcomes.at(-1)}`);
       if (!same) break;
       // (Its picture as it was, once it has the keyboard again: the Terminal had it for the check of its pid.)
@@ -663,9 +686,9 @@ test("Geany suspended at rest with an unsaved document comes back exactly, again
         await expect.poll(async () => differing(before, await picture(canvas)), { timeout: 30_000 }).toBeLessThan(100);
       }
     }
-    console.log(`Geany at rest: ${outcomes.filter((o) => o === "exact").length} of ${outcomes.length} cycles exact`);
+    console.log(`${restApp} at rest: ${outcomes.filter((o) => o === "exact").length} of ${outcomes.length} cycles exact`);
     expect(outcomes).toEqual(Array(cycles).fill("exact"));
-    await typeUndoSave(page, geany, "/home/rest.txt");
+    await typeUndoSave(page, geany, "/home/rest.txt", "Control+KeyY", restApp === "Geany" ? /^Save File$/ : /^Save As$/);
   } finally {
     server.close();
   }
@@ -745,7 +768,7 @@ test("Geany suspended while it builds (a child with a pipe to it) comes back exa
     await expect(geany.locator(".title")).toHaveText(/long\.c/, { timeout: 30_000 });
     await geany.locator(".titlebar .title").click();
     await page.keyboard.press("F8");
-    await expect.poll(() => sh(page, terminalWindow(page), `pgrep -P ${pid.trim()} >/dev/null && echo compiling || echo not`), { timeout: 60_000, intervals: [200] }).toBe("compiling\n").catch(async (e) => { await page.screenshot({ path: "/workspace/.cache/s1/build.png" }); throw e; });
+    await expect.poll(() => sh(page, terminalWindow(page), `pgrep -P ${pid.trim()} >/dev/null && echo compiling || echo not`), { timeout: 60_000, intervals: [200] }).toBe("compiling\n").catch(async (e) => { await page.screenshot({ path: test.info().outputPath("build.png") }); throw e; });
     console.log(`children: ${await sh(page, terminalWindow(page), `for c in $(pgrep -P ${pid.trim()}); do cat /proc/$c/cmdline | tr '\\0' ' '; echo; pgrep -a -P $c; done`)}`);
     const { form, lost } = await suspend(page, "Geany building");
     console.log(`building: ${form} / ${lost}`);
@@ -756,7 +779,7 @@ test("Geany suspended while it builds (a child with a pipe to it) comes back exa
     // It goes on: F8 again compiles it to the end.
     await geany.locator(".titlebar .title").click();
     await page.keyboard.press("F8");
-    await expect.poll(() => sh(page, terminalWindow(page), "test -s /home/long.o && echo built || echo not yet"), { timeout: 300_000, intervals: [5_000] }).toBe("built\n").catch(async (e) => { await page.screenshot({ path: "/workspace/.cache/s1/rebuilt.png" }); throw e; });
+    await expect.poll(() => sh(page, terminalWindow(page), "test -s /home/long.o && echo built || echo not yet"), { timeout: 300_000, intervals: [5_000] }).toBe("built\n").catch(async (e) => { await page.screenshot({ path: test.info().outputPath("rebuilt.png") }); throw e; });
   } finally {
     server.close();
   }
@@ -789,15 +812,15 @@ test("Mousepad suspended at rest, with a modal dialog open (the question whether
     }
     await typeUndoSave(page, pad, "/home/pad-kept.txt", "Control+KeyY", /^Save As$/);
     // Saved, its file watched (GIO's monitor, through inotify): suspended again, and the same.
-    const ask = await askSuspend(page);
-    if (!/mousepad: resumes as it is/i.test((await ask.textContent()) ?? "")) console.log(await sh(page, terminalWindow(page), "for p in /proc/[0-9]*; do echo \"${p#/proc/} $(grep -E '^PPid' $p/status) $(tr '\\0' ' ' < $p/cmdline | cut -c1-80)\"; done; dmesg | tail -20"));
-    await ask.locator("button", { hasText: "Cancel" }).click({ timeout: 30_000 });
     const { form, lost } = await suspend(page, "Mousepad after saving");
     expect(form).toMatch(/mousepad: resumes as it is/i);
     expect(lost).toBe("");
     await resume(page, "Mousepad after saving");
     await expect(pad).toBeVisible({ timeout: 60_000 });
     expect(await samePid(page, "Mousepad/mousepad", pid)).toBe(true);
+    // A program thawed that ends soon after, not by the user's doing: the Filer says how in the log.
+    await sh(page, terminalWindow(page), `kill -KILL ${pid.trim()}`);
+    await expect.poll(() => sh(page, terminalWindow(page), "logread | grep 'resumed program'"), { timeout: 30_000 }).toMatch(new RegExp(`the resumed program ${pid.trim()} ended [\\d.]+ s after its thaw: killed by signal 9`));
   } finally {
     server.close();
   }
