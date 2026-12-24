@@ -41,15 +41,22 @@ source "${OSSYS_ROOT:?the base checkout: pnpm ports sets it}/toolchains/ports/li
 source "$(port gtk3)/meson.sh"
 source "$(port gtk3)/link.sh"
 here="$(port claws-mail)"
-for r in gmp libtasn1 nettle gnutls libetpan gumbo enchant; do "$(port "$r")/build.sh"; done
+for r in gmp libtasn1 nettle gnutls libetpan gumbo enchant cairo-sjlj gdk-pixbuf-sjlj; do "$(port "$r")/build.sh"; done
 app="/apps/Internet/!ClawsMail"
 stage="$out$app"
-m_up_to_date claws-mail gtk3 gnutls libetpan gumbo enchant "$gtk3/link.sh" "$(port common)/logto.c" "$here/plugins.c" "$(port geany)/staticdl.c" && [ -f "$stage/claws-mail" ] && exit 0
+linked="$ports/claws-mail-linked"
+# (The program as linked, names kept, is given its wait-path list on every run, so a list recorded again needs no
+# rebuild: packages/cli/src/freeze-build.ts does nothing when its output is newer than the list.)
+freeze() { node "$repo/packages/cli/src/freeze-build.ts" "$linked" "$here/claws-mail.freeze" "$1"; }
+m_up_to_date claws-mail gtk3 gnutls libetpan gumbo enchant cairo-sjlj gdk-pixbuf-sjlj sjlj-libs "$(port gnuplot)/nofork.c" \
+  "$gtk3/link.sh" "$(port common)/logto.c" "$here/plugins.c" "$(port geany)/staticdl.c" && [ -f "$stage/claws-mail" ] && [ -f "$linked" ] \
+  && { freeze "$stage/claws-mail"; [ -f "$here/claws-mail.freeze" ] && install -m 644 "$here/claws-mail.freeze" "$stage/doc/"; exit 0; }
 
 # ---- libcurl for the HTML viewer's remote images: threaded, over GnuTLS, in this recipe's own prefix (so that no
 # other port's configure finds it in dev-threads). toolchains/ports/curl's configuration otherwise, and its one
 # change, to a message (a TLS connection refused for want of the relay helper says so). (memset_explicit is in the
-# threaded C library but not declared by its string.h: configure is told it is absent.)
+# threaded C library but not declared by its string.h: configure is told it is absent. Nor sigsetjmp, which the program,
+# with no Asyncify (below), cannot use: a name lookup's time limit is then not by SIGALRM, as where curl has no sigsetjmp.)
 curlp="$ports/claws-mail-curl"
 cfile="$ports/curl-8.23.0.tar.gz"
 [ -f "$cfile" ] || curl -fsSL -o "$cfile" https://curl.se/download/curl-8.23.0.tar.gz
@@ -82,6 +89,7 @@ PATCH
   --without-libgsasl --without-zsh-functions-dir --without-fish-functions-dir \
   CFLAGS="-O2 -pthread" CPPFLAGS="-I$dev/include" LDFLAGS="-L$dev/lib -pthread" \
   LIBS="$($pkgconfig --libs --static gnutls) -lz" \
+  && sed -i 's|^#define HAVE_SIGSETJMP 1|/* HAVE_SIGSETJMP left out: no Asyncify, see below */|' lib/curl_config.h \
   && quietly build.log nice make -j4 -C lib && quietly install.log make -C lib install \
   && make -s -C include install >/dev/null) || exit 1
 grep -q '^#define USE_GNUTLS 1' "$cs/lib/curl_config.h" || { echo "port: claws-mail: curl configured without GnuTLS" >&2; exit 1; }
@@ -150,6 +158,105 @@ edit("src/common/plugin.c", """		if (!failed)
 		return;
 	}
 	g_free(block);""")
+# Without Asyncify (since 24 Dec 2026) the program cannot fork, and its setjmp is WebAssembly's (-ossys-sjlj). The
+# host-name lookup is a thread, as Claws makes it on Windows, not a forked child (one given up is left to finish, and
+# what it was given is not freed: it may still be reading it; its answer read, nothing is killed); a connection's time limit jumps with setjmp, not
+# sigsetjmp, which -ossys-sjlj does not lower; an external text viewer is started with posix_spawn. (An IMAP tunnel
+# command still needs fork, which fails, as without Asyncify it does: gnuplot's nofork.c, ../gtk3/link.sh.)
+sk = "src/common/socket.c"
+edit(sk, "static sigjmp_buf jmpenv;", "static jmp_buf jmpenv;")
+edit(sk, "	siglongjmp(jmpenv, 1);", "	longjmp(jmpenv, 1);")
+edit(sk, "	if (sigsetjmp(jmpenv, 1)) {", "	if (setjmp(jmpenv)) {")
+edit(sk, """#ifndef G_OS_WIN32
+        close(parm->pipe_fds[0]);
+        parm->pipe_fds[0] = -1;
+#endif
+""", """        /* (Its own copy: the reader may free parm once it has the answer.) */
+        gint out = parm->pipe_fds[1];
+""")
+edit(sk, """#ifdef G_OS_WIN32
+        /* FIXME: We would need to cancel the thread. */
+#else
+	kill(lookup_data->child_pid, SIGKILL);
+	waitpid(lookup_data->child_pid, NULL, 0);
+#endif
+	lookup_data->canonical_name = canonical_name;""", """	lookup_data->canonical_name = canonical_name;""")
+edit(sk, """                close(parm->pipe_fds[1]);
+                parm->pipe_fds[1] = -1;
+#ifdef G_OS_WIN32
+                _endthread();
+#else
+                _exit(1);
+#endif""", """                close(out);
+                return;""")
+edit(sk, """        close(parm->pipe_fds[1]);
+        parm->pipe_fds[1] = -1;
+
+#ifdef G_OS_WIN32
+        _endthread();
+#else
+        _exit(0);
+#endif
+}
+""", """        close(out);
+}
+
+static gpointer address_info_async_thread(gpointer parm)
+{
+        address_info_async_child(parm);
+        return NULL;
+}
+""")
+edit(sk, """#ifndef G_OS_WIN32
+	if ((lookup_data->child_pid = fork()) < 0) {
+		perror("fork");
+		func(NULL, data);
+                g_free (lookup_data->hostname);
+                g_free (lookup_data);
+		return NULL;
+	}
+
+	if (lookup_data->child_pid == 0) {
+                /* Child process. */
+                address_info_async_child (lookup_data);
+                g_assert_not_reached ();
+	}
+        /* Parent process. */
+        close(lookup_data->pipe_fds[1]);
+        lookup_data->pipe_fds[1] = -1;
+#endif  /*!G_OS_WIN32 */
+""", "")
+edit(sk, """#ifdef G_OS_WIN32
+	lookup_data->child_pid = _beginthread(
+		address_info_async_child, 0, lookup_data);
+#endif
+""", """	lookup_data->child_pid = 0;
+	g_thread_unref(g_thread_new("lookup", address_info_async_thread, lookup_data));
+""")
+edit(sk, """	g_free(lookup_data->canonical_name);
+	g_free(lookup_data->hostname);
+	g_free(lookup_data);
+
+	return 0;
+}""", """	/* (The thread may still be reading it: left to it.) */
+	return 0;
+}""")
+tv = "src/textview.c"
+edit(tv, """		pid = fork();
+		if (pid < 0) {""", """		{
+			/* OSSys: started with posix_spawn, its standard output the pipe. */
+			gchar **sargv = strsplit_with_quote(buf, " ", 0);
+			posix_spawn_file_actions_t acts;
+			posix_spawn_file_actions_init(&acts);
+			posix_spawn_file_actions_adddup2(&acts, pfd[1], 1);
+			posix_spawn_file_actions_addclose(&acts, pfd[0]);
+			if (posix_spawnp(&pid, sargv[0], &acts, NULL, sargv, environ) != 0) pid = -1;
+			posix_spawn_file_actions_destroy(&acts);
+			g_strfreev(sargv);
+		}
+		if (pid < 0) {""")
+edit(tv, "		if (pid == 0) { /* child */", "		if (0) { /* child */")
+edit(tv, '#include "defs.h"\n', '#include "defs.h"\n#include <spawn.h>\nextern char **environ;\n')
 # HTML mail drawn by the viewer: "Render HTML messages using plugin" and "Select the HTML part of
 # multipart/alternative messages" (Preferences > Message View > Text Options) on by default, both off upstream.
 edit("src/prefs_common.c", '{"invoke_plugin_on_html", "FALSE",', '{"invoke_plugin_on_html", "TRUE",')
@@ -172,9 +279,9 @@ quietly "$build/configure.log" ./configure "${host_args[@]}" --prefix="$app" --e
   --disable-compface --enable-pthread --disable-startup-notification --disable-dbus --disable-ldap --disable-jpilot \
   --disable-networkmanager --enable-libetpan --disable-valgrind --disable-alternate-addressbook --disable-svg \
   --disable-tests --disable-nls "${plugins_off[@]}" --enable-litehtml_viewer-plugin \
-  CXX="$repo/toolchains/musl/ossys-c++" ac_cv_path_REAL_CXX="$repo/toolchains/musl/ossys-c++" CXXFLAGS="-O2 -pthread" \
+  CXX="$repo/toolchains/musl/ossys-c++" ac_cv_path_REAL_CXX="$repo/toolchains/musl/ossys-c++" CXXFLAGS="-O2 -pthread -ossys-sjlj" \
   CURL_CFLAGS="-I$curlp/include" CURL_LIBS="$curlp/lib/libcurl.a" \
-  CFLAGS="-O2 -pthread -Wno-error=incompatible-pointer-types -Wno-error=int-conversion" LDFLAGS="-pthread"
+  CFLAGS="-O2 -pthread -ossys-sjlj -Wno-error=incompatible-pointer-types -Wno-error=int-conversion" LDFLAGS="-pthread"
 grep -q '^#define USE_OAUTH2 1' config.h && grep -q '^#define USE_GNUTLS 1' config.h && grep -q '^#define USE_ENCHANT 1' config.h \
   || { echo "port: claws-mail: configured without GnuTLS, OAuth2 or Enchant" >&2; exit 1; }
 grep -q '^plugin_LTLIBRARIES = litehtml_viewer.la' src/plugins/litehtml_viewer/Makefile \
@@ -192,17 +299,23 @@ quietly "$build/plugin.log" nice make -j4 -C "$lh"
 plugin_libs="$build/plugins.o $build/staticdl.o $src/$lh/.libs/litehtml_viewer.a $src/$lh/litehtml/.libs/liblitehtml.a \
   $dev/lib/libgumbo.a $curlp/lib/libcurl.a"
 # (The whole build with the GTK program's link (../gtk3/link.sh): fpcast with 17 parameters, by ossys-c++ -pthread,
-# which only the program's link uses; logto.o and the plugin added to its libraries.)
+# which only the program's link uses; logto.o and the plugin added to its libraries. Since 24 Dec 2026 as GTK_SJLJ
+# links: -ossys-sjlj, compiled so above, with the sjlj flavours of the libraries and gnuplot's nofork.o, names kept
+# for the wait-path list, given after the link.)
+mkdir -p "$ports/gtk-sjlj" && "$CC" -pthread -O2 -c "$(port gnuplot)/nofork.c" -o "$ports/gtk-sjlj/nofork.o"
+sjlj="-ossys-sjlj -L$ports/gdk-pixbuf-sjlj/lib -L$ports/cairo-sjlj/lib -L$ports/dev-threads-sjlj/lib $ports/gtk-sjlj/nofork.o"
 libs="$plugin_libs $(sed -n 's/^LIBS = //p' src/Makefile)"
 t0=$(date +%s)
-OSSYS_CC_FPCAST="${GTK_FUNC_PARAMS:-17}" quietly "$build/build.log" nice make -j4 \
-  CCLD="$repo/toolchains/musl/ossys-c++ -pthread" LIBS="$libs $build/logto.o -lm" AM_LDFLAGS="-Wl,--strip-all"
+OSSYS_CC_DEBUG=1 OSSYS_CC_FPCAST="${GTK_FUNC_PARAMS:-17}" quietly "$build/build.log" nice make -j4 \
+  CCLD="$repo/toolchains/musl/ossys-c++ -pthread $sjlj" LIBS="$libs $build/logto.o -lm"
 echo "port: claws-mail built in $(( $(date +%s) - t0 )) s"
-quietly "$build/install.log" make install DESTDIR="$build/destdir" CCLD="$repo/toolchains/musl/ossys-c++ -pthread"
+quietly "$build/install.log" make install DESTDIR="$build/destdir" CCLD="$repo/toolchains/musl/ossys-c++ -pthread $sjlj"
 
 # ---- The application's files.
 rm -rf "$stage" && mkdir -p "$stage/doc/libraries"
-install -m 755 src/claws-mail "$stage/claws-mail"
+install -m 755 src/claws-mail "$linked"
+quietly "$build/freeze.log" freeze "$stage/claws-mail"
+[ -f "$here/claws-mail.freeze" ] && install -m 644 "$here/claws-mail.freeze" "$stage/doc/"
 # (Its window icon, read from share/icons/hicolor; its other pictures are compiled in.)
 mkdir -p "$stage/share" && cp -a "$build/destdir$app/share/icons" "$stage/share/"
 # (The plugin is in the program; the empty file is what g_module_open looks for.)
@@ -216,7 +329,10 @@ components/ossys-gtk-apps/ports/claws-mail/build.sh, which says what was changed
 OAuth2 code found in a pasted address, a line on the ossys-netd helper in the "can't connect" messages, and its
 own GtkUnit type renamed (GTK's has its name), the default spelling dictionary British English rather than
 "en" when the locale names no language, and the HTML viewer loaded at start when the settings name
-no plugins, and HTML messages (and the HTML part of alternatives) shown with it by default.
+no plugins, and HTML messages (and the HTML part of alternatives) shown with it by default; and, as the program
+has no Asyncify (only on the functions at its waits, claws-mail.freeze, here, so that a suspended session can freeze
+it there; setjmp and longjmp are WebAssembly exceptions) and so cannot fork, the host-name lookup a thread, a
+connection's time limit setjmp rather than sigsetjmp, and an external text viewer started by posix_spawn.
 libetpan 1.10.1 (https://github.com/dinhvh/libetpan, tag 1.10.1), GnuTLS 3.8.14, Nettle 3.10.2, GMP 6.3.0 and
 libtasn1 4.21.0 are linked in, unchanged, and so are Enchant 2.8.2 (with its Hunspell provider compiled in) and
 Hunspell 1.7.2 (their recipes are beside Claws Mail's in toolchains/ports).

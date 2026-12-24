@@ -5,5 +5,7 @@
 # Network). An X program: on the desktop the X service starts when it connects to display :0, and each of its
 # windows is a desktop window of its own. Its settings and mail are under $HOME/.claws-mail (/home is lost on
 # reload). Links open in a tab of the browser OSSys runs in (xdg-open). What it says goes to the system log as
-# ClawsMail (OSSYS_LOG_TO). Of the plain form, so it is started with no shell.
-GDK_GL=disable GSETTINGS_BACKEND=memory NO_AT_BRIDGE=1 OSSYS_LOG_TO=syslog:ClawsMail exec "$APP/claws-mail" "$@"
+# ClawsMail (OSSYS_LOG_TO). Its control socket, by which a second start finds the first, is made in /tmp
+# (XDG_RUNTIME_DIR): a /home kept in a Dropbox or a folder of the computer holds no sockets, and there it would not
+# start. Of the plain form, so it is started with no shell.
+XDG_RUNTIME_DIR=/tmp GDK_GL=disable GSETTINGS_BACKEND=memory NO_AT_BRIDGE=1 OSSYS_LOG_TO=syslog:ClawsMail exec "$APP/claws-mail" "$@"

@@ -7,7 +7,10 @@
 # Gnumeric and GOffice are GPL (Gnumeric GPL-2.0-only or GPL-3.0-only; GOffice GPL-2.0 or GPL-3.0): separate programs
 # built here from their own sources and shipped with their licences and a note of the source (doc/, with this recipe
 # and its files); nothing of them is linked into or copied into OSSys's code. The program links GOffice (components/ossys-gtk-apps/ports/goffice), libgsf (components/ossys-lgpl/ports/libgsf) and the
-# GTK stack (components/ossys-lgpl/ports/gtk3) statically, with fpcast and Asyncify as every GTK program (../gtk3/link.sh).
+# GTK stack (components/ossys-lgpl/ports/gtk3) statically, with fpcast as every GTK program (../gtk3/link.sh), and since
+# 24 Dec 2026 without Asyncify: -ossys-sjlj, as Geany (../geany), with the cairo and gdk-pixbuf flavours for it, and
+# Asyncify only on the functions at its waits (gnumeric.freeze, recorded as its header says), so that a suspend
+# freezes it there; elsewhere it is started again.
 #
 # Plugins are compiled into the program, Gnumeric's here and GOffice's in its recipe (../goffice/plugins.sh); this
 # program's dlopen (staticdl.c) serves them from a table, and each plugin directory holds an empty <module>.so,
@@ -26,14 +29,20 @@ app="/apps/Office/!Gnumeric"
 stage="$out$app"
 tools=(ssconvert ssindex ssgrep ssdiff)
 skip_plugins=" applix python-loader py-func perl-loader perl-func gda gnome-db psiconv paradox sample_datasource uihello gnome-glossary "
-m_up_to_date gnumeric goffice libgsf gtk3 "$here/staticdl.c" "$here/multicall.c" "$(port common)/logto.c" "$gtk3/link.sh" \
+"$(port cairo-sjlj)/build.sh"
+"$(port gdk-pixbuf-sjlj)/build.sh"
+build="$ports/gnumeric-build"
+# (The program as linked, names kept, is given its wait-path list on every run, so a list recorded again needs no
+# rebuild: packages/cli/src/freeze-build.ts does nothing when its output is newer than the list.)
+freeze() { node "$repo/packages/cli/src/freeze-build.ts" "$build/gnumeric-linked" "$here/gnumeric.freeze" "$1"; }
+m_up_to_date gnumeric goffice libgsf gtk3 cairo-sjlj gdk-pixbuf-sjlj sjlj-libs "$(port gnuplot)/nofork.c" "$here/staticdl.c" "$here/multicall.c" "$(port common)/logto.c" "$gtk3/link.sh" \
   "$(port geany)/plugins.ts" "$(port goffice)/plugins.sh" "$(port geany)/gtk-libraries.sh" \
-  && [ -f "$stage/gnumeric" ] && exit 0
+  && [ -f "$stage/gnumeric" ] && [ -f "$build/gnumeric-linked" ] \
+  && { freeze "$stage/gnumeric"; [ -f "$here/gnumeric.freeze" ] && install -m 644 "$here/gnumeric.freeze" "$stage/doc/ossys/"; exit 0; }
 source "$(port goffice)/intltool.sh"
 export PATH="$native/bin:$PATH" PKG_CONFIG="$pkgconfig"
 gores="GLIB_COMPILE_RESOURCES=$native/bin/glib-compile-resources"
 
-build="$ports/gnumeric-build"
 rm -rf "$build" && mkdir -p "$build/plugins"
 destdir="$build/destdir"
 url=https://download.gnome.org/sources/gnumeric/1.12/gnumeric-1.12.62.tar.xz sha=89331121321b9bad72d37af5a6d13a0a636f0fbb0880f0ea1f2cf8b7ab9ae631
@@ -101,9 +110,10 @@ node "$(port geany)/plugins.ts" table "$build/plugin-table.c" "${plugin_objects[
 "$CC" -pthread -O2 -Wall -Werror -c "$(port common)/logto.c" -o "$build/logto.o"
 all_objs=(); for p in "${plugin_objects[@]}"; do IFS=, read -ra o <<< "${p#*:}"; all_objs+=("${o[@]}"); done
 t0=$(date +%s)
-quietly "$build/link.log" gtk_link "$build/gnumeric" -Wl,--strip-all \
+GTK_SJLJ=1 OSSYS_CC_DEBUG=1 quietly "$build/link.log" gtk_link "$build/gnumeric-linked" \
   "$build/multicall.o" "$build/logto.o" "$build"/main-*.o "$src/src/io-context-gtk.o" "$build/staticdl.o" "$build/plugin-table.o" \
   "${all_objs[@]}" "$libss" $($PKG_CONFIG --libs libgoffice-0.10 libgsf-1 gtk+-3.0 gmodule-2.0 libxml-2.0 fribidi) -lm
+quietly "$build/freeze.log" freeze "$build/gnumeric"
 echo "port: gnumeric linked in $(( $(date +%s) - t0 )) s"
 
 # ---- The application's files.
@@ -134,10 +144,12 @@ linked="$(gtk_libraries "$stage/doc" goffice-0.10.62/COPYING libgsf-1.14.61/COPY
 # This recipe and the files it builds with, and the note.
 mkdir -p "$stage/doc/ossys"
 install -m 644 -t "$stage/doc/ossys" "$here/build.sh" "$here/multicall.c" "$here/staticdl.c" "$(port geany)/plugins.ts" \
-  "$(port geany)/gtk-libraries.sh"
+  "$(port geany)/gtk-libraries.sh" $([ -f "$here/gnumeric.freeze" ] && echo "$here/gnumeric.freeze")
 musl="$(cut -d' ' -f1 "$repo/.cache/sysroot-threads/.built-from")"
 tar -xzOf "$repo/.cache/toolchains/musl-$musl.tar.gz" "musl-$musl/COPYRIGHT" > "$stage/doc/libraries/musl.COPYRIGHT"
-asyncify="$(grep -q -a asyncify_start_unwind "$stage/gnumeric" && printf '\nThen Asyncify, as the program can fork or jump.' || true)"
+# (Built with -ossys-sjlj: setjmp and longjmp on WebAssembly's exceptions, no Asyncify but on the functions its wait-path list names.)
+asyncify="$(printf '\nsetjmp and longjmp are WebAssembly exceptions (-ossys-sjlj), and the program has no Asyncify%s.' \
+  "$([ -f "$here/gnumeric.freeze" ] && printf ' but on the functions at its waits, ossys/gnumeric.freeze, so that a suspended session can freeze it there' || true)")"
 cat > "$stage/doc/SOURCE" <<EOT
 Gnumeric 1.12.62, as built for OSSys: the program /apps/Office/!Gnumeric/gnumeric, which is also ssconvert, ssindex,
 ssgrep and ssdiff (links in /usr/bin), with its plugins and GOffice's compiled in, and its data (lib/, share/).

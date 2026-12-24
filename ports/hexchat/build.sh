@@ -8,8 +8,10 @@
 # 2.24 (LGPL; ../gtk2) over the GTK stack's GLib, Pango, cairo, ATK and gdk-pixbuf, statically, with fpcast as every
 # GTK program (../gtk3/link.sh; 32 parameters here), and logto.c (OSSys's own, ../gtk3: OSSYS_LOG_TO, so that !Run can
 # be of the plain form). TLS (ircs, port 6697, and SASL EXTERNAL with a certificate in ~/.config/hexchat/certs) is OpenSSL's threaded
-# flavour (../openssl, OSSYS_PORT_THREADS=1, as Python's), its CA file /etc/ssl/cert.pem. It connects from a child it
-# forks (name lookup and connect, as upstream), so it has Asyncify, as every GTK program does.
+# flavour (../openssl, OSSYS_PORT_THREADS=1, as Python's), its CA file /etc/ssl/cert.pem. Since 24 Dec 2026 it has no
+# Asyncify: -ossys-sjlj, as Geany (../geany), with Asyncify only on the functions at its waits (hexchat.freeze, recorded
+# as its header says), so that a suspend freezes it there. So it cannot fork: its connection's helper (name lookup and
+# connect) is a thread, as upstream makes it on Windows, and /exec starts its command with posix_spawn.
 #
 # Spell checking in the input box: HexChat loads Enchant at run time with g_module_open; here Enchant (../enchant, its
 # Hunspell provider built in, the image's dictionaries in /usr/share/hunspell) is linked in, and enchant.c beside this
@@ -26,17 +28,23 @@
 # Changes (made here, small, each said where it is made): links open with xdg-open (OSSys's, /bin/xdg-open: a tab of
 # the browser OSSys runs in) rather than gtk_show_uri, which finds no handler; a server that cannot be reached (its
 # name not found, or the connection failed) is followed by a line saying that IRC servers are reached only through
-# the ossys-netd helper (Configure > Network); the default spelling language British English.
+# the ossys-netd helper (Configure > Network); the default spelling language British English; the connection's helper
+# a thread and /exec's command started by posix_spawn (above).
 source "${OSSYS_ROOT:?the base checkout: pnpm ports sets it}/toolchains/ports/lib.sh"
 source "$(port gtk3)/meson.sh"
 source "$(port gtk3)/link.sh"
 here="$(port hexchat)"
 OSSYS_PORT_THREADS=1 "$(port openssl)/build.sh"
-for r in gtk2 enchant; do "$(port "$r")/build.sh"; done
+for r in gtk2 enchant cairo-sjlj gdk-pixbuf-sjlj; do "$(port "$r")/build.sh"; done
 app="/apps/Internet/!HexChat"
 stage="$out$app"
-m_up_to_date hexchat gtk2 enchant openssl-threads "$gtk3/link.sh" "$(port common)/logto.c" "$here/enchant.c" \
-  "$(port geany)/staticdl.c" && [ -f "$stage/hexchat" ] && exit 0
+linked="$ports/hexchat-linked"
+# (The program as linked, names kept, is given its wait-path list on every run, so a list recorded again needs no
+# rebuild: packages/cli/src/freeze-build.ts does nothing when its output is newer than the list.)
+freeze() { node "$repo/packages/cli/src/freeze-build.ts" "$linked" "$here/hexchat.freeze" "$1"; }
+m_up_to_date hexchat gtk2 enchant openssl-threads cairo-sjlj gdk-pixbuf-sjlj sjlj-libs "$(port gnuplot)/nofork.c" "$gtk3/link.sh" \
+  "$(port common)/logto.c" "$here/enchant.c" "$(port geany)/staticdl.c" && [ -f "$stage/hexchat" ] && [ -f "$linked" ] \
+  && { freeze "$stage/hexchat"; [ -f "$here/hexchat.freeze" ] && install -m 644 "$here/hexchat.freeze" "$stage/doc/"; exit 0; }
 
 # OpenSSL's threaded flavour has no .pc file: one for this build, beside the GTK stack's, through a pkg-config of its own.
 pc="$ports/hexchat-pc"
@@ -99,6 +107,102 @@ edit("src/common/server.c", """		EMIT_SIGNAL (XP_TE_CONNFAIL, sess, errorstring 
 """, """		EMIT_SIGNAL (XP_TE_CONNFAIL, sess, errorstring (atoi (tbuf)), NULL,
 						 NULL, NULL, 0);
 		""" + hint)
+# Without Asyncify (since 24 Dec 2026) the program cannot fork. The connection's helper, which resolves the server's
+# name and connects, is a thread, as HexChat makes it on Windows, not a child process (a connection given up leaves it
+# to finish, its pipe closed); /exec starts its command with posix_spawn, as its child would have run it.
+edit("src/common/server.c", """void
+server_connect (server *serv, char *hostname, int port, int no_login)
+{""", """static gpointer
+server_child_thread (gpointer serv)
+{
+	server_child (serv);
+	return NULL;
+}
+
+void
+server_connect (server *serv, char *hostname, int port, int no_login)
+{""")
+edit("src/common/server.c", """	switch (pid = fork ())
+	{
+	case -1:
+		return;
+
+	case 0:
+		/* this is the child */
+		setuid (getuid ());
+		server_child (serv);
+		_exit (0);
+	}
+#endif""", """	g_thread_unref (g_thread_new ("connect", server_child_thread, serv));
+	pid = 0;
+#endif""")
+edit("src/common/server.c", """	kill (serv->childpid, SIGKILL);
+	waitpid (serv->childpid, NULL, 0);
+""", """	if (serv->childpid > 0)
+	{
+		kill (serv->childpid, SIGKILL);
+		waitpid (serv->childpid, NULL, 0);
+	}
+""")
+edit("src/common/outbound.c", "#include <signal.h>\n", "#include <signal.h>\n#include <spawn.h>\nextern char **environ;\n")
+edit("src/common/outbound.c", """		pid = fork ();
+		if (pid == 0)
+		{
+			/* This is the child's context */
+			close (0);
+			close (1);
+			close (2);
+			/* Close parent's end of pipe */
+			close(s->myfd);
+			/* Copy the child end of the pipe to stdout and stderr */
+			dup2 (fds[1], 1);
+			dup2 (fds[1], 2);
+			/* Also copy it to stdin so we can write to it */
+			dup2 (fds[1], 0);
+			/* Now close all open file descriptors except stdin, stdout and stderr */
+			for (fd = 3; fd < 1024; fd++) close(fd);
+			/* Now we call /bin/sh to run our cmd ; made it more friendly -DC1 */
+			if (shell)
+			{
+				execl ("/bin/sh", "sh", "-c", cmd, NULL);
+			} else
+			{
+				char **argv;
+				int argc;
+
+				g_shell_parse_argv (cmd, &argc, &argv, NULL);
+				execvp (argv[0], argv);
+
+				g_strfreev (argv);
+			}
+			/* not reached unless error */
+			/*printf("exec error\\n");*/
+			fflush (stdout);
+			_exit (0);
+		}
+		if (pid == -1)""", """		{
+			/* The child end of the pipe as its standard input, output and error; nothing else of the parent's. */
+			posix_spawn_file_actions_t acts;
+			char *sh_argv[] = { "sh", "-c", cmd, NULL };
+			char **argv = NULL;
+			int argc;
+			posix_spawn_file_actions_init (&acts);
+			posix_spawn_file_actions_adddup2 (&acts, fds[1], 0);
+			posix_spawn_file_actions_adddup2 (&acts, fds[1], 1);
+			posix_spawn_file_actions_adddup2 (&acts, fds[1], 2);
+			posix_spawn_file_actions_addclose (&acts, s->myfd);
+			posix_spawn_file_actions_addclose (&acts, fds[1]);
+			if (shell)
+				pid = posix_spawn (&pid, "/bin/sh", &acts, NULL, sh_argv, environ) == 0 ? pid : -1;
+			else if (g_shell_parse_argv (cmd, &argc, &argv, NULL))
+				pid = posix_spawnp (&pid, argv[0], &acts, NULL, argv, environ) == 0 ? pid : -1;
+			else
+				pid = -1;
+			g_strfreev (argv);
+			posix_spawn_file_actions_destroy (&acts);
+			(void) fd;
+		}
+		if (pid == -1)""")
 # The default spelling language with none in the locale: British English, for which there is a dictionary.
 edit("src/common/cfgfiles.c", """	return g_strdup ("en");
 }""", """	return g_strdup ("en_GB");
@@ -123,8 +227,9 @@ objs=("$build"/src/fe-gtk/hexchat.p/*.o)
 "$CC" -pthread -O2 -Wall -Werror -c "$(port geany)/staticdl.c" -o "$build/staticdl.o"
 t0=$(date +%s)
 # (fpcast with 32 parameters, not GTK 3's 17: Binaryen asks for 32 for a function linked in, as for ELinks.)
-GTK_FUNC_PARAMS=32 quietly "$build/link.log" gtk_link "$build/hexchat.wasm" -Wl,--strip-all "${objs[@]}" "$common" "$build/logto.o" \
+GTK_SJLJ=1 OSSYS_CC_DEBUG=1 GTK_FUNC_PARAMS=32 quietly "$build/link.log" gtk_link "$linked" "${objs[@]}" "$common" "$build/logto.o" \
   "$build/enchant.o" "$build/staticdl.o" $("$hpkg" --libs gtk+-2.0 gmodule-2.0 gio-2.0 x11 openssl enchant-2) -lm
+quietly "$build/freeze.log" freeze "$build/hexchat.wasm"
 echo "port: hexchat linked in $(( $(date +%s) - t0 )) s"
 
 # ---- The application's files.
@@ -132,6 +237,7 @@ rm -rf "$stage" && mkdir -p "$stage/doc/libraries"
 install -m 755 "$build/hexchat.wasm" "$stage/hexchat"
 install -m 644 COPYING "$stage/doc/COPYING"
 install -m 644 readme.md "$stage/doc/README.md"
+[ -f "$here/hexchat.freeze" ] && install -m 644 "$here/hexchat.freeze" "$stage/doc/"
 cat > "$stage/doc/SOURCE" <<EOT
 HexChat 2.16.2, built from https://github.com/hexchat/hexchat/releases/download/v2.16.2/hexchat-2.16.2.tar.xz
 (SHA-256 2e88340a8da274b87373ec0740746da78120cc6fbfdd201a4dd6999cac790e4a) by OSSys's
@@ -141,6 +247,10 @@ components/ossys-gtk-apps/ports/hexchat/build.sh, which makes these changes and 
   through the ossys-netd helper (Configure > Network).
 - src/common/cfgfiles.c: the default spelling language, when the locale names none, is en_GB rather than en.
 - meson.build: data/ (desktop entry, AppStream data, icons, manual page) and po/ (translations) are not built.
+- src/common/server.c: the connection's helper (name lookup and connect) runs in a thread, as on Windows, not in a
+  forked child; src/common/outbound.c: /exec starts its command with posix_spawn rather than fork and exec.
+The program has no Asyncify but on the functions at its waits (hexchat.freeze, here), so that a suspended session can
+freeze it there; setjmp and longjmp, which it does not use, would be WebAssembly exceptions (-ossys-sjlj).
 GTK 2.24.33 (https://download.gnome.org/sources/gtk+/2.24/gtk+-2.24.33.tar.xz, unchanged), OpenSSL 3.5.9, Enchant
 2.8.2 (with its Hunspell provider compiled in) and Hunspell 1.7.2 are linked in, with the GTK stack (GLib, Pango,
 cairo, ATK, gdk-pixbuf, HarfBuzz, fontconfig, FreeType and the X client libraries); their recipes are in

@@ -16,7 +16,7 @@ import { FakeDropbox } from "@ossys/test-kit/dropbox";
 // once read before it came.)
 let shCount = 0;
 async function sh(page: Page, win: Locator, line: string, timeout = 30_000): Promise<string> {
-  await win.locator(".titlebar .title").click();
+  await win.locator(".titlebar .title").click({ timeout });
   const n = ++shCount, typed = `@$((6*7))@${n}`, printed = `@42@${n}`;
   const text = textOf(win);
   await expect(text).toHaveText(/\$ ?$/, { timeout });
@@ -595,21 +595,41 @@ async function samePid(page: Page, pattern: string, pid: string): Promise<boolea
   return now === pid;
 }
 
-/** An application started from Apps ▸ Programming, its window drawn, in a session with /home in the stand-in for Dropbox, the Terminal window behind; its window, canvas and pid. */
-async function started(page: Page, dropbox: FakeDropbox, app: "Geany" | "Mousepad") {
+/** The applications the suspend tests start: where each is in Apps, its program, and its first window's title. */
+const APPS = {
+  Geany: { dir: "Programming", program: "geany", window: /Geany$/ },
+  Mousepad: { dir: "Programming", program: "mousepad", window: /Mousepad$/ },
+  AbiWord: { dir: "Office", program: "abiword", window: /^Untitled1/ },
+  Gnumeric: { dir: "Office", program: "gnumeric", window: /Gnumeric$/ },
+  ClawsMail: { dir: "Internet", program: "claws-mail", window: /^Claws Mail Setup Wizard$/ },
+  HexChat: { dir: "Internet", program: "hexchat", window: /^Network List - HexChat$/ },
+} as const;
+type App = keyof typeof APPS;
+/** What pgrep -f finds the application's process by. */
+const patternOf = (app: App) => `${app}/${APPS[app].program}`;
+
+/**
+ * An application started from Apps, its window drawn, in a session with /home in the stand-in for Dropbox, the Terminal
+ * window behind; its window, canvas and pid. `before`: a command run first (its settings written); `window`, the title
+ * of the window it opens first, if not its usual one.
+ */
+async function started(page: Page, dropbox: FakeDropbox, app: App, before = "", window: RegExp = APPS[app].window) {
   await homeInDropbox(page, dropbox);
   const term = await openTerminal(page);
-  await moveTo(page, term, 1000, 600);
-  const program = `/apps/Programming/!${app}/${app.toLowerCase()}`;
-  test.skip(!(await sh(page, term, `test -x '${program}' && echo yes || echo no`)).includes("yes"), `no ${app} in the image`);
-  const closeViewers = await openApp(page, "Programming", `!${app}`);
-  const win = canvasWindow(page, new RegExp(`${app}$`));
+  await moveTo(page, term, 1000, 770);
+  const { dir, program } = APPS[app];
+  test.skip(!(await sh(page, term, `test -x '/apps/${dir}/!${app}/${program}' && echo yes || echo no`)).includes("yes"), `no ${app} in the image`);
+  if (before) await sh(page, term, before);
+  // (The Filer's viewers closed before the program's window comes, which may cover them.)
+  await (await openApp(page, dir, `!${app}`))();
+  const win = canvasWindow(page, window);
   await expect(win).toBeVisible({ timeout: 180_000 });
-  await closeViewers();
   const canvas = win.locator("canvas");
   const size = await canvas.evaluate((c) => [(c as HTMLCanvasElement).width, (c as HTMLCanvasElement).height]);
   await expect.poll(async () => new Set(await rgb(canvas, 0, 0, size[0]!, size[1]!)).size, { timeout: 60_000 }).toBeGreaterThan(20);
-  const pid = await sh(page, term, `pgrep -f '${app}/${app.toLowerCase()}'`);
+  // (A window nearly as large as the screen, Gnumeric's, moved to its corner, out of the way of the Terminal's title, which the test clicks.)
+  if (size[0]! > 900) await moveTo(page, win, 0, 0);
+  const pid = await sh(page, term, `pgrep -f '${patternOf(app)}'`);
   expect(pid).toMatch(/^\d+\n$/);
   return { win, canvas, pid };
 }
@@ -631,12 +651,20 @@ async function typeUndoSave(page: Page, win: Locator, path: string, redo = "Cont
   await win.locator(".titlebar .title").click();
   await page.keyboard.type("x");
   for (const k of ["Control+KeyZ", "Control+KeyZ", redo, redo]) { await page.keyboard.press(k); await page.waitForTimeout(300); }
+  await saveAsIn(page, path, saveAs);
+  await expect.poll(() => sh(page, terminalWindow(page), `cat ${path}; echo .`), { timeout: 30_000 }).toMatch(/^xkept\n?\.\n$/).catch(async (e) => { await page.screenshot({ path: test.info().outputPath("saved.png") }); throw e; });
+}
+
+/** Save As (Ctrl+Shift+S) in the application that has the keyboard: `path` typed in its chooser (`saveAs`, its title; `field`, where its name field is, if a click must find it first). */
+async function saveAsIn(page: Page, path: string, saveAs: RegExp, field?: { x: number; y: number }) {
   await page.keyboard.press("Control+Shift+KeyS");
   const chooser = canvasWindow(page, saveAs);
   await expect(chooser).toBeVisible({ timeout: 60_000 });
   await page.waitForTimeout(1000);
+  if (field) { const box = (await chooser.locator("canvas").boundingBox())!; await page.mouse.click(box.x + field.x, box.y + field.y); }
   await page.keyboard.press("Control+KeyA");
   await page.keyboard.type(path);
+  await page.waitForTimeout(1500);
   await page.keyboard.press("Enter");
   // (Mousepad's chooser takes no Return in its name: its Save button, at the foot of its window.)
   await page.waitForTimeout(3000);
@@ -645,7 +673,6 @@ async function typeUndoSave(page: Page, win: Locator, path: string, redo = "Cont
     await page.mouse.click(box.x + box.width - 50, box.y + box.height - 24);
   }
   await expect(chooser).toHaveCount(0, { timeout: 30_000 }).catch(async (e) => { await page.screenshot({ path: test.info().outputPath("save.png") }); throw e; });
-  await expect.poll(() => sh(page, terminalWindow(page), `cat ${path}; echo .`), { timeout: 30_000 }).toMatch(/^xkept\n?\.\n$/).catch(async (e) => { await page.screenshot({ path: test.info().outputPath("saved.png") }); throw e; });
 }
 
 /** The window a program opened last (a dialog, a menu), once there is one more than `before`. */
@@ -676,7 +703,7 @@ test(`${restApp} suspended at rest with an unsaved document comes back exactly, 
       const { form, lost } = await suspend(page, name);
       await resume(page, name);
       await expect(geany).toBeVisible({ timeout: 60_000 });
-      const same = await samePid(page, `${restApp}/${restApp.toLowerCase()}`, pid);
+      const same = await samePid(page, patternOf(restApp), pid);
       outcomes.push(same && new RegExp(`${restApp}: resumes as it is`, "i").test(form) && !lost ? "exact" : `started again (${lost || form})`);
       console.log(`cycle ${i}: ${outcomes.at(-1)}`);
       if (!same) break;
@@ -829,3 +856,188 @@ test("Mousepad suspended at rest, with a modal dialog open (the question whether
 
 
 
+
+/** Suspends and resumes `cycles` times as "<name> <n>": for each, "exact" if the application came back as it was, the same process. */
+async function cycled(page: Page, app: App, win: Locator, pid: string, name: string, cycles: number): Promise<string[]> {
+  const canvas = win.locator("canvas"), before = await picture(canvas), outcomes: string[] = [];
+  for (let i = 1; i <= cycles; i++) {
+    const { form, lost } = await suspend(page, `${name} ${i}`);
+    await resume(page, `${name} ${i}`);
+    // (Its pid first: if it was started again, that says why.)
+    const same = await samePid(page, patternOf(app), pid);
+    outcomes.push(same && new RegExp(`${APPS[app].program}: resumes as it is`, "i").test(form) && !lost ? "exact" : `started again (${lost || form})`);
+    console.log(`${name}, cycle ${i}: ${outcomes.at(-1)}`);
+    if (!same) console.log(await sh(page, terminalWindow(page), "dmesg | grep -i 'left out' | tail -5"));
+    if (!same) break;
+    await expect(win).toBeVisible({ timeout: 60_000 });
+    // (Its picture as it was, once it has the keyboard again: the Terminal had it for the check of its pid.)
+    if (i === 1) {
+      await win.locator(".titlebar .title").click();
+      await expect.poll(async () => differing(before, await picture(canvas)), { timeout: 30_000 }).toBeLessThan(100);
+    }
+  }
+  console.log(`${name}: ${outcomes.filter((o) => o === "exact").length} of ${outcomes.length} cycles exact`);
+  return outcomes;
+}
+
+// AbiWord, Gnumeric, Claws Mail and HexChat, built without Asyncify but at their waits as Geany and Mousepad are (24 Dec
+// 2026): each suspended with a dialog open (a file chooser; Claws Mail's setup wizard and HexChat's Network List, which
+// they open first), then at rest OSSYS_SUSPEND_CYCLES times (two by default), the same process each time, and it goes on.
+const claws = String.raw`rm -rf /home/.claws-mail /home/Mail; mkdir -p /home/.claws-mail /home/Mail/inbox /home/Mail/sent /home/Mail/queue /home/Mail/draft /home/Mail/trash; printf '%s\n' '[Account: 1]' 'account_name=t' 'is_default=1' 'name=T' 'address=t@example.com' 'protocol=0' 'receive_server=127.0.0.1' 'smtp_server=127.0.0.1' 'user_id=t' 'set_popport=1' "pop_port=$POP_PORT" 'ssl_pop=0' > /home/.claws-mail/accountrc; printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<folderlist config_version="5"><folder type="mh" name="Mailbox" path="Mail" collapsed="0">' '<folderitem type="inbox" name="inbox" path="inbox"/><folderitem type="outbox" name="sent" path="sent"/><folderitem type="queue" name="queue" path="queue"/>' '<folderitem type="draft" name="draft" path="draft"/><folderitem type="trash" name="trash" path="trash"/></folder></folderlist>' > /home/.claws-mail/folderlist.xml`;
+const mainWindow = /^(?!Claws Mail Setup Wizard$|Network List - HexChat$).*(Claws Mail|HexChat)/;
+for (const app of ["AbiWord", "Gnumeric", "ClawsMail", "HexChat"] as const) {
+  test(`${app} suspended with a dialog open, then at rest again and again, comes back exactly each time, the same process, and goes on`, async ({ page }) => {
+    const cycles = Number(process.env.OSSYS_SUSPEND_CYCLES ?? 2);
+    test.setTimeout(900_000 + cycles * 240_000);
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    const dropbox = new FakeDropbox();
+    const server = await dropbox.listen(DROPBOX_PORT);
+    try {
+      // (HexChat with settings that skip its Network List at the start: it is the dialog, opened from its main window.)
+      const fresh = app === "ClawsMail" ? "rm -rf /home/.claws-mail /home/Mail"
+        : app === "HexChat" ? String.raw`rm -rf /home/.config/hexchat; mkdir -p /home/.config/hexchat; printf '%s\n' 'irc_nick1 = tester' 'gui_slist_skip = 1' > /home/.config/hexchat/hexchat.conf` : "";
+      let { win, pid } = await started(page, dropbox, app, fresh, app === "HexChat" ? mainWindow : APPS[app].window);
+      const count = await page.locator('.window[data-kind="canvas"]').count();
+      let dialog: { win: Locator; title: RegExp } = { win, title: APPS[app].window };
+      // (Gnumeric's A1 typed in first, unsaved.)
+      if (app === "AbiWord" || app === "Gnumeric") {
+        await page.waitForTimeout(3000);
+        // (Not AbiWord's: keys typed into its page here leave its document empty, with the Asyncify build too; not yet looked into.)
+        if (app === "Gnumeric") {
+          const box = (await win.locator("canvas").boundingBox())!;
+          await page.mouse.click(box.x + 88, box.y + 201);
+          await page.keyboard.type("kept");
+          await page.keyboard.press("Enter");
+        }
+        // (Open, Ctrl+O: pressed again if the first was missed while the program was still busy with its start.)
+        await expect(async () => {
+          if (await page.locator('.window[data-kind="canvas"]').count() === count) {
+            await win.locator(".titlebar .title").click({ timeout: 30_000 });
+            await page.keyboard.press("Control+KeyO");
+          }
+          await expect(page.locator('.window[data-kind="canvas"]')).toHaveCount(count + 1, { timeout: 20_000 });
+        }).toPass({ timeout: 120_000 });
+        dialog = await opened(page, count);
+      } else if (app === "HexChat") {
+        await win.locator(".titlebar .title").click({ timeout: 30_000 });
+        await page.keyboard.press("Control+KeyS");
+        dialog = await opened(page, count);
+      }
+      await page.waitForTimeout(2000);
+      const { form, lost } = await suspend(page, `${app} with a dialog`);
+      expect(form).toMatch(new RegExp(`${APPS[app].program}: resumes as it is`, "i"));
+      await resume(page, `${app} with a dialog`);
+      // (Its pid first: if it was started again, that says why.)
+      expect(await samePid(page, patternOf(app), pid)).toBe(true);
+      expect(lost).toBe("");
+      await expect(dialog.win).toBeVisible({ timeout: 60_000 });
+      // The dialog goes (Escape; HexChat's Network List by its close icon); Claws Mail, with no account, then ends: started
+      // again with one, at rest in its main window.
+      if (app === "HexChat") await dialog.win.locator(".titlebar .close").click({ timeout: 30_000 });
+      else {
+        await dialog.win.locator(".titlebar .title").click({ timeout: 30_000 });
+        await page.keyboard.press("Escape");
+      }
+      if (app === "ClawsMail") {
+        // (Started again by the Filer, as the first time: a program started in a Terminal's shell is not resumed alone.)
+        await sh(page, terminalWindow(page), `pkill -9 -f '${patternOf(app)}'; sleep 1; POP_PORT=1 ; ${claws}`);
+        await (await openApp(page, "Internet", "!ClawsMail"))();
+        win = canvasWindow(page, mainWindow).first();
+        await expect(win).toBeVisible({ timeout: 120_000 });
+        await expect(page.locator('.window[data-kind="canvas"]')).toHaveCount(1, { timeout: 30_000 });
+        pid = await sh(page, terminalWindow(page), `pgrep -f '${patternOf(app)}'`);
+        expect(pid).toMatch(/^\d+\n$/);
+      } else await expect(page.locator('.window[data-kind="canvas"]')).toHaveCount(count, { timeout: 30_000 });
+      if (app === "HexChat") { await win.locator(".titlebar .title").click({ timeout: 30_000 }); await page.keyboard.type("kept"); }
+      await page.waitForTimeout(2000);
+      expect(await cycled(page, app, win, pid, `${app} at rest`, cycles)).toEqual(Array(cycles).fill("exact"));
+      // It goes on: Save As writes the document (Gnumeric's with what was typed before the first suspend); Claws Mail's compose
+      // window opens, and HexChat's Network List.
+      await win.locator(".titlebar .title").click({ timeout: 30_000 });
+      if (app === "AbiWord") {
+        await saveAsIn(page, "/home/kept.abw", /Save/);
+        await expect.poll(() => sh(page, terminalWindow(page), "grep -c '<abiword' /home/kept.abw"), { timeout: 30_000 }).toBe("1\n");
+      } else if (app === "Gnumeric") {
+        await saveAsIn(page, "/home/kept.gnumeric", /^Save the current workbook as$/, { x: 500, y: 26 });
+        // (Its window, back at its first place over the Terminal once the chooser has gone, moved aside again.)
+        await moveTo(page, win, 0, 0);
+        await expect.poll(() => sh(page, terminalWindow(page), "ssconvert /home/kept.gnumeric /home/kept.csv 2>/dev/null; cat /home/kept.csv"), { timeout: 60_000 }).toBe("kept\n");
+      } else {
+        await page.keyboard.press(app === "ClawsMail" ? "Control+KeyM" : "Control+KeyS");
+        await expect(page.locator('.window[data-kind="canvas"]')).toHaveCount(2, { timeout: 60_000 });
+      }
+    } finally {
+      server.close();
+    }
+  });
+}
+
+/** A POP3 server that takes connections and says nothing (a mail program waits for its greeting): how many it took. */
+function silentServer(): Promise<{ server: Server; port: number; taken: () => number }> {
+  let n = 0;
+  const server = createServer((c: Socket) => { n++; c.on("error", () => {}); });
+  return new Promise((r) => server.listen(0, "127.0.0.1", () => r({ server, port: (server.address() as { port: number }).port, taken: () => n })));
+}
+
+test("HexChat in a channel and Claws Mail waiting on a mail server, through the ossys-netd helper: a suspend drops their connections; each comes back the same process, HexChat connects again by itself, Claws Mail says the server went", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Chromium only");
+  test.skip(!existsSync(HELPER), "tools/ossys-netd is not in the tree");
+  test.setTimeout(1_200_000);
+  const free = createServer();
+  await new Promise<void>((r) => free.listen(0, "127.0.0.1", r));
+  const port = (free.address() as { port: number }).port;
+  await new Promise((r) => free.close(r));
+  const token = "playwright-suspend-token";
+  const helper: ChildProcess = spawn("python3", [HELPER.pathname, "--port", String(port)], { env: { ...process.env, OSSYS_NETD_TOKEN: token }, stdio: "ignore" });
+  const irc = await ircServer(), pop = await silentServer();
+  const dropbox = new FakeDropbox();
+  const server = await dropbox.listen(DROPBOX_PORT);
+  try {
+    const options: [string, string][] = [["network.mode", "Relay only"], ["network.relay", `ws://127.0.0.1:${port}/ossys-net/1`], ["network.token", token]];
+    await page.addInitScript((o) => { localStorage.setItem("ossys-options", JSON.stringify(o)); }, options);
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await homeInDropbox(page, dropbox);
+    const term = await openTerminal(page);
+    await moveTo(page, term, 1000, 770);
+    test.skip(!(await sh(page, term, "test -x '/apps/Internet/!HexChat/hexchat' && test -x '/apps/Internet/!ClawsMail/claws-mail' && echo yes || echo no")).includes("yes"), "no HexChat or Claws Mail in the image");
+    // Each started by the Filer, as a user would (a program started in a Terminal's shell is not resumed alone), with
+    // settings that do the rest. HexChat: a network, connected to at the start, on the test's IRC server (plain IRC), that
+    // joins #ossys.
+    await sh(page, term, String.raw`rm -rf /home/.config/hexchat; mkdir -p /home/.config/hexchat; printf '%s\n' 'irc_logging = 1' 'irc_nick1 = tester' 'gui_slist_skip = 1' > /home/.config/hexchat/hexchat.conf`);
+    await sh(page, term, String.raw`printf '%s\n' 'v=2.16.2' '' 'N=ossys' 'E=UTF-8 (Unicode)' 'F=10' 'D=0' 'S=127.0.0.1/${irc.port}' 'J=#ossys' '' > /home/.config/hexchat/servlist.conf`);
+    await (await openApp(page, "Internet", "!HexChat"))();
+    await expect(canvasWindow(page, /HexChat/)).toBeVisible({ timeout: 180_000 });
+    await expect.poll(() => irc.heard.filter((l) => /^JOIN #ossys/.test(l)).length, { timeout: 120_000 }).toBe(1);
+    const hexPid = await sh(page, term, `pgrep -f '${patternOf("HexChat")}'`);
+    // Claws Mail with an account whose POP3 server says nothing, receiving at its start: it waits on the connection.
+    await sh(page, term, `POP_PORT=${pop.port}; ${claws}; printf '%s\\n' '[Common]' 'check_on_startup=1' > /home/.claws-mail/clawsrc`);
+    await (await openApp(page, "Internet", "!ClawsMail"))();
+    const ask = canvasWindow(page, /password/i);
+    await expect(ask).toBeVisible({ timeout: 120_000 });
+    await ask.locator(".titlebar .title").click({ timeout: 30_000 });
+    await page.keyboard.type("secret");
+    await page.keyboard.press("Enter");
+    await expect.poll(pop.taken, { timeout: 60_000 }).toBe(1);
+    const clawsPid = await sh(page, term, `pgrep -f '${patternOf("ClawsMail")}'`);
+    const { form, lost } = await suspend(page, "Connected");
+    console.log(`connected: ${form} / ${lost}`);
+    const nicks = irc.heard.filter((l) => /^NICK tester/.test(l)).length;
+    await resume(page, "Connected");
+    expect(await samePid(page, patternOf("HexChat"), hexPid), "HexChat").toBe(true);
+    expect(await samePid(page, patternOf("ClawsMail"), clawsPid), "Claws Mail").toBe(true);
+    // HexChat finds its connection gone and makes another (its own reconnect, some seconds later) through the helper.
+    await expect.poll(() => irc.heard.filter((l) => /^NICK tester/.test(l)).length, { timeout: 120_000 }).toBeGreaterThan(nicks);
+    await expect.poll(() => irc.heard.filter((l) => /^JOIN #ossys/.test(l)).length, { timeout: 60_000 }).toBe(2);
+    // Claws Mail is told its connection failed: what it says is in its log, and the program goes on.
+    await expect.poll(() => sh(page, terminalWindow(page), "logread -e ClawsMail | grep -c -i -E 'reset|error|failed|connect' || true"), { timeout: 120_000 }).not.toBe("0\n");
+    console.log(await sh(page, terminalWindow(page), "logread -e ClawsMail | tail -6"));
+    await page.screenshot({ path: test.info().outputPath("connections-after.png") });
+    expect(await samePid(page, patternOf("ClawsMail"), clawsPid), "Claws Mail, after").toBe(true);
+    expect(await samePid(page, patternOf("HexChat"), hexPid), "HexChat, after").toBe(true);
+  } finally {
+    server.close();
+    helper.kill();
+    await new Promise((r) => irc.server.close(r));
+    await new Promise((r) => pop.server.close(r));
+  }
+});
