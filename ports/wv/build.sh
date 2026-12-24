@@ -12,7 +12,7 @@ source "$(port gtk3)/meson.sh"
 source "$(port autotools)/build.sh"
 m_up_to_date wv libgsf "$(port autotools)/build.sh" && [ -f "$dev/lib/libwv.a" ] && exit 0
 
-src="$(fetch http://deb.debian.org/debian/pool/main/w/wv/wv_1.2.9.orig.tar.gz 4c730d3b325c0785450dd3a043eeb53e1518598c4f41f155558385dd2635c19d)"
+src="$(fetch https://snapshot.debian.org/archive/debian/20120125T034502Z/pool/main/w/wv/wv_1.2.9.orig.tar.gz 4c730d3b325c0785450dd3a043eeb53e1518598c4f41f155558385dd2635c19d)"
 cd "$src"
 cp "$ports/autotools/share/automake-1.18/config.sub" "$ports/autotools/share/automake-1.18/config.guess" .
 export PKG_CONFIG="$pkgconfig"

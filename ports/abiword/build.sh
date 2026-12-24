@@ -97,7 +97,7 @@ chmod +x "$pc"
 # ---- AbiWord.
 # (Debian's copy of the release-3.0.8 tag, which differs from GitLab's archive of it by a .gitignore and a Windows
 # library; GitLab's archives are made on demand, and their bytes are not promised to stay the same.)
-url=http://deb.debian.org/debian/pool/main/a/abiword/abiword_3.0.8+ds.orig.tar.xz sha=a600ed11c8e5f1ae0c0f09993664429c7da0f7b02a4484bc23fb8dea1eaa059e
+url=https://snapshot.debian.org/archive/debian/20260218T142537Z/pool/main/a/abiword/abiword_3.0.8+ds.orig.tar.xz sha=a600ed11c8e5f1ae0c0f09993664429c7da0f7b02a4484bc23fb8dea1eaa059e
 src="$(fetch "$url" "$sha")"
 cd "$src"
 # (One cast of NULL to char, which musl's NULL, nullptr in C++, does not allow.)
