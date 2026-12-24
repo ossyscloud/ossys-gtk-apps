@@ -1,0 +1,82 @@
+# The wait-path list of hexchat: the functions on its stack at its waits, recorded by
+# node packages/cli/src/freeze-list.ts .cache/ports/hexchat-linked --from 10 --rest 200 --seconds 20 --keys 'pause:6000|Ctrl+KeyS|pause:6000|close|pause:4000|KeyK|KeyE|pause:2000|Ctrl+KeyS|pause:6000|Escape|pause:3000|F10|pause:2000|Escape|pause:2000|click:19,12|pause:3000|Escape|pause:2000' --list components/ossys-gtk-apps/ports/hexchat/hexchat.freeze --as /tmp/bin/hexchat -- /usr/bin/xstart /bin/sh -c 'mkdir -p /home/.config/hexchat; printf "%s\n" "irc_nick1 = tester" "gui_slist_skip = 1" > /home/.config/hexchat/hexchat.conf; GDK_GL=disable OSSYS_LOG_TO=syslog:HexChat exec /tmp/bin/hexchat'. Only these are instrumented with Asyncify.
+# (Recorded again on 24 Dec 2026 with its Network List skipped at the start and opened from its main window,
+# whose own loop turns GLib's main context by hand, g_main_context_iteration.)
+# Added by hand (24 Dec 2026): an X round trip's wait (poll under _XReply), as a GTK 2 program meets it as the pointer
+# moves onto it (GDK 2's pointer query, XQueryPointer: there is no frame clock, whose after-paint query GTK 3's
+# programs meet as they draw) or as it reads a window's property: waits too short for the recorder's --rest, where
+# a suspend still finds the program at times.
+# Added by hand (24 Dec 2026): the waits of GLib's and fontconfig's threads (a thread pool's, GLib's worker, Pango's
+# fontconfig thread), as GTK 3's programs' lists have them: a suspend found one of them waiting where the recording
+# runs had none started.
+XGetWindowProperty
+XQueryPointer
+_XReply
+__clock_gettime
+__libc_start_main
+__main_void
+__ossys_signalled
+__ossys_thread_entry
+__pthread_cond_timedwait
+__pthread_exit
+__syscall_cp
+__timedwait
+__timedwait_cp
+__unmapself
+__vsyslog
+_gdk_windowing_get_pointer
+_gdk_windowing_window_at_pointer
+_start
+_xcb_conn_wait
+byn$fpcast-emu$fc_thread_func
+byn$fpcast-emu$g_thread_pool_spawn_thread
+byn$fpcast-emu$g_thread_pool_thread_proxy
+byn$fpcast-emu$g_thread_proxy
+byn$fpcast-emu$g_timeout_dispatch
+byn$fpcast-emu$gdk_threads_dispatch
+byn$fpcast-emu$gdk_window_x11_get_pointer
+byn$fpcast-emu$glib_worker_main
+byn$fpcast-emu$libc_start_main_stage2
+byn$fpcast-emu$start
+byn$fpcast-emu$start_main
+byn$fpcast-emu$to_syslog
+connect
+fc_thread_func
+fe_main
+g_async_queue_pop
+g_async_queue_pop_intern_unlocked
+g_async_queue_pop_unlocked
+g_async_queue_timeout_pop
+g_async_queue_timeout_pop_unlocked
+g_cond_wait
+g_cond_wait_until
+g_main_context_iterate_unlocked
+g_main_context_iteration
+g_main_loop_run
+g_thread_pool_spawn_thread
+g_thread_pool_thread_proxy
+g_thread_proxy
+g_timeout_dispatch
+gdk_display_get_pointer
+gdk_threads_dispatch
+gdk_window_get_pointer
+gdk_window_x11_get_pointer
+getpid
+glib_worker_main
+gtk_main
+libc_start_main_stage2
+main
+poll
+ppoll
+pthread_cond_wait
+read
+sccp
+send
+sendto
+start
+start_main
+syslog
+time
+to_syslog
+wait_for_reply
+xcb_wait_for_reply64
