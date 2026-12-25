@@ -589,10 +589,10 @@ const terminalWindow = (page: Page) => page.locator('.window[data-kind="terminal
 
 /** Whether the program `pattern` names (pgrep -f) is the process `pid` again after a resume; if not, what the system said of the resume. */
 async function samePid(page: Page, pattern: string, pid: string): Promise<boolean> {
-  // (Asked again until the answer is whole: a line typed into the Terminal in the first moments after a resume has been
-  // seen to reach its shell cut short, see the Stage 1 report.)
+  // (Asked again until the answer is whole. The Terminal is given the keyboard first: a resume gives it back to the window
+  // that had it at the suspend, which may be the program's.)
   let now = "";
-  await expect.poll(async () => (now = await sh(page, terminalWindow(page), `pgrep -f '${pattern}'`, 10_000).catch(() => "?")), { timeout: 60_000, intervals: [1_000] }).toMatch(/^(\d+\n)*$/);
+  await expect.poll(async () => { await terminalWindow(page).locator("textarea").focus(); return (now = await sh(page, terminalWindow(page), `pgrep -f '${pattern}'`, 10_000).catch(() => "?")); }, { timeout: 60_000, intervals: [1_000] }).toMatch(/^(\d+\n)*$/);
   if (now !== pid) console.log(`${pattern}: pid ${pid.trim()} before, ${now.trim() || "none"} after; ${await sh(page, terminalWindow(page), "dmesg | grep -i -E 'resum|thaw|again|refus|not kept|busy|trapped|crashed' | tail -8; sleep 1; logread | grep -E 'resumed program' | tail -3")}`);
   return now === pid;
 }
