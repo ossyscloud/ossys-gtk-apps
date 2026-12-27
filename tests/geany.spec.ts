@@ -313,8 +313,8 @@ test("AbiWord opens an RTF file and shows its text; Save As writes .abw", async 
   test.skip(!(await sh(page, term, "test -x '/apps/Office/!AbiWord/abiword' && echo yes || echo no")).includes("yes"), "no AbiWord in the image");
   // (A big red word: its pixels are counted on the page. Below it, in black, two words misspelt.)
   await sh(page, term, String.raw`printf '{\\rtf1\\ansi{\\fonttbl{\\f0 DejaVu Sans;}{\\f1 Calibri;}}{\\colortbl;\\red255\\green0\\blue0;}\\f0\\fs96\\cf1 Hello RTF\\par\\fs48\\cf0 Speling wrold\\par\\f1\\fs22 In Calibri.\\par}\n' > /home/t.rtf; rm -f /home/t.abw`);
-  // The Filer has it as AbiWord's type (its !Boot).
-  expect(await sh(page, term, "filer types | grep -c 'rtf.*AbiWord'")).toBe("1\n");
+  // The Filer has it as AbiWord's type (its !Boot), or as Write's where ossys-office is there too (read after it, with AbiWord on the file's menu).
+  expect(await sh(page, term, "filer types | grep -cE 'rtf.*(AbiWord|Write)'")).toBe("1\n");
   const t0 = Date.now();
   await sh(page, term, "'/apps/Office/!AbiWord/!Run' /home/t.rtf &");
   const abi = page.locator('.window[data-kind="canvas"]').filter({ has: page.locator('.title:text-matches("t\\.rtf")') });
