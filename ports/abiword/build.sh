@@ -79,6 +79,8 @@ install -m 644 -t "$build/include" "$jsrc"/{jpeglib.h,jconfig.h,jmorecfg.h,jerro
 # (Release 10 makes `boolean` an enum, which AbiWord's C++ returns ints as; an int, of the same size, as older
 # releases had it.)
 printf '#ifndef HAVE_BOOLEAN\n#define HAVE_BOOLEAN\ntypedef int boolean;\n#endif\n' >> "$build/include/jconfig.h"
+# (These headers must be found before dev-threads', which has had a libjpeg of its own, with the enum, since 27 Dec 2026:
+# pkg-config's -I options come before CPPFLAGS on a compile line, so the C++ compiler is named with this directory.)
 
 # ---- The librsvg stand-in, with a .pc for configure to find.
 mkdir -p "$build/include/librsvg-2.0"
@@ -211,7 +213,7 @@ quietly "$build/configure.log" ./configure "${host_args[@]}" --prefix="$app" --e
   --disable-default-plugins --enable-plugins="$plugins" --enable-builtin-plugins="$plugins" \
   --enable-spell --disable-clipart --disable-introspection --without-gnomevfs --without-goffice --without-redland \
   --without-evolution-data-server --without-libical --without-champlain --with-boost="$dev" \
-  CXX="$repo/toolchains/musl/ossys-c++" "${flags[@]}"
+  CXX="$repo/toolchains/musl/ossys-c++ -I$build/include" "${flags[@]}"
 grep -q '^#define ENABLE_SPELL 1' config.h || { echo "port: abiword: configured without spell checking" >&2; exit 1; }
 # (Without the program: its makefile's link, -ossys-sjlj from CXXFLAGS but none of the rest, would be refused; it is
 # linked below.)
