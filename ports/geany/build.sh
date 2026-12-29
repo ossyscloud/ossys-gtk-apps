@@ -64,6 +64,9 @@ src="$(fetch "$url" "$sha")"
 # a test of sizes becomes one of types, and RunStyles is made for ptrdiff_t as well as int.)
 m_patch "$src" "$here/scintilla-position.patch"
 cd "$src"
+# (Open's tick for hidden files is one the system's file chooser has already: gtkfilechooserossys.c, ossys-lgpl's gtk3.)
+sed -i 's|^\tcheck_hidden = gtk_check_button_new_with_mnemonic(_("Show _hidden files"));$|&\n\tg_object_set_data(G_OBJECT(check_hidden), "gtk-file-chooser-has", GINT_TO_POINTER(1));|' src/dialogs.c
+grep -q gtk-file-chooser-has src/dialogs.c || { echo "port: geany: src/dialogs.c has changed" >&2; exit 1; }
 quietly configure.log ./configure "${host_args[@]}" --prefix="$app" --enable-static --disable-shared --disable-vte \
   --disable-html-docs --disable-pdf-docs --disable-api-docs --disable-gtkdoc-header --disable-nls --disable-binreloc "${flags[@]}"
 # (ctags' C parser, in libgeany, calls setjmp: compiled with -ossys-sjlj, as the program is linked, with no Asyncify;
@@ -210,6 +213,8 @@ makes them and gives the configuration:
   took its 32-bit position to be an int, which here is a long of the same size).
 - ossys/changes.diff (patch -p1 in Geany's directory), to four of Geany's files of file types, as installed: the
   commands for C and C++ name clang and clang++, not gcc and g++, and Execute for JavaScript and TypeScript runs node.
+- one line added to Geany's src/dialogs.c by ossys/build.sh (sed): Open's tick for hidden files is marked as one
+  OSSys's file chooser has already.
 - ossys/geany-plugins-changes.diff (patch -p1 in geany-plugins' directory), to spellcheck/src/speller.c: with no
   language in the locale, British English (en_GB), for which there is a dictionary, rather than "en".
 Every plugin is compiled into the program: compiled once, its global names listed by ossys/plugins.ts, then

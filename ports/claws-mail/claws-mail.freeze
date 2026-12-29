@@ -32,7 +32,7 @@ _gtk_marshal_BOOLEAN__BOXED
 _start
 _xcb_conn_wait
 byn$fpcast-emu$_gtk_marshal_BOOLEAN__BOXED
-byn$fpcast-emu$closure_accel_activate_16708
+byn$fpcast-emu$closure_accel_activate_16765
 byn$fpcast-emu$defer_check
 byn$fpcast-emu$defer_check_all
 byn$fpcast-emu$defer_jump
@@ -59,10 +59,10 @@ byn$fpcast-emu$inc_autocheck_func
 byn$fpcast-emu$libc_start_main_stage2
 byn$fpcast-emu$mw_inc_mail_cb
 byn$fpcast-emu$on_frame_clock_after_paint
-byn$fpcast-emu$start_46451
+byn$fpcast-emu$start_46509
 byn$fpcast-emu$start_main
 byn$fpcast-emu$to_syslog
-closure_accel_activate_16708
+closure_accel_activate_16765
 defer_check
 defer_check_all
 defer_jump
@@ -133,7 +133,7 @@ read
 run_wizard
 signal_emit_unlocked_R
 signal_emit_valist_unlocked
-start_46451
+start_46509
 start_main
 to_syslog
 wait_for_reply

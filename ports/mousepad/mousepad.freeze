@@ -63,7 +63,7 @@ byn$fpcast-emu$mousepad_window_action_save_as
 byn$fpcast-emu$mousepad_window_delete_event
 byn$fpcast-emu$mousepad_window_key_press_event
 byn$fpcast-emu$on_frame_clock_after_paint
-byn$fpcast-emu$start_38207
+byn$fpcast-emu$start_38265
 byn$fpcast-emu$start_main
 byn$fpcast-emu$to_syslog
 connect
@@ -147,7 +147,7 @@ send
 sendto
 signal_emit_unlocked_R
 signal_emit_valist_unlocked
-start_38207
+start_38265
 start_main
 syslog
 time

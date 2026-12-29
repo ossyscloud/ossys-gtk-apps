@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { boot, openTerminal, repo, textOf } from "@ossys/test-kit/e2e";
+import { boot, chooseFile, openTerminal, repo, textOf } from "@ossys/test-kit/e2e";
 import { FakeDropbox } from "@ossys/test-kit/dropbox";
 
 // The GTK applications on the X server on the desktop (components/ossys-lgpl/ports/gtk3/NOTES.md): Geany, Mousepad,
@@ -91,34 +91,21 @@ test("Geany from Apps ▸ Programming: its window, typing, Save As, a C file col
   await expect.poll(async () => JSON.stringify(await rgb(canvas, editor.x, editor.y, editor.w, editor.h)) !== JSON.stringify(blank), { timeout: 30_000 }).toBe(true);
   const plain = coloured(await rgb(canvas, editor.x, editor.y, editor.w, editor.h));
 
-  // File ▸ Save As (Ctrl+Shift+S): GTK's file chooser, a window of its own; a whole path typed as the name.
+  // File ▸ Save As (Ctrl+Shift+S): the system's file chooser in place of GTK's (ADR 0164).
   await page.keyboard.press("Control+Shift+KeyS");
-  const chooser = page.locator('.window[data-kind="canvas"]').filter({ has: page.locator('.title:text-is("Save File")') });
-  await expect(chooser).toBeVisible({ timeout: 60_000 });
-  await page.waitForTimeout(1000);
-  await page.keyboard.press("Control+KeyA");
-  await page.keyboard.type("/home/note.txt");
-  await page.screenshot({ path: test.info().outputPath("geany-2-save.png") });
-  await page.keyboard.press("Enter");
-  // (Mousepad's chooser takes no Return in its name: its Save button, at the foot of its window.)
-  await page.waitForTimeout(3000);
-  if (await chooser.count()) {
-    const box = (await chooser.locator("canvas").boundingBox())!;
-    await page.mouse.click(box.x + box.width - 50, box.y + box.height - 24);
-  }
-  await expect(chooser).toHaveCount(0, { timeout: 30_000 });
+  await chooseFile(page, "Geany", "/home/note.txt");
   await expect.poll(() => sh(page, term, "cat /home/note.txt"), { timeout: 30_000 }).toBe("hello from geany\n");
 
   // File ▸ Open (Ctrl+O) of a C file: Scintilla's C lexer colours it.
   await geany.locator(".titlebar .title").click();
   await page.keyboard.press("Control+KeyO");
-  const opener = page.locator('.window[data-kind="canvas"]').filter({ has: page.locator('.title:text-is("Open File")') });
-  await expect(opener).toBeVisible({ timeout: 60_000 });
-  await page.waitForTimeout(1000);
-  await page.keyboard.type("/home/hello.c");
-  await page.waitForTimeout(500);
-  await page.keyboard.press("Enter");
-  await expect(opener).toHaveCount(0, { timeout: 30_000 });
+  // (After the path and the type, its extra widgets are the chooser's questions, but for the tick for hidden files, which the chooser has itself; View is a button beside Open.)
+  await chooseFile(page, "Geany", "/home/hello.c", async (chooser) => {
+    await expect(chooser.locator(".toolbar .control > span")).toHaveText(["", "Type", "Set encoding", "Set filetype"]);
+    await expect(chooser.locator(".toolbar button", { hasText: "View" })).toBeVisible();
+    await expect(chooser.locator(".toolbar button", { hasText: "More options" })).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath("geany-2-open.png") });
+  });
   await expect(geany.locator(".title")).toHaveText(/hello\.c/, { timeout: 30_000 });
   await expect.poll(async () => coloured(await rgb(canvas, editor.x, editor.y, editor.w, editor.h)), { timeout: 30_000 }).toBeGreaterThan(plain + 100);
   await page.screenshot({ path: test.info().outputPath("geany-2-c.png") });
@@ -211,20 +198,17 @@ test("Mousepad from Apps ▸ Programming: its window, typing, Save As", async ({
   const reds = async () => (await rgb(canvas, text.x, text.y, text.w, text.h)).filter((p) => p >> 16 > 180 && ((p >> 8) & 255) < 90 && (p & 255) < 90).length;
   await expect.poll(reds, { timeout: 30_000 }).toBeGreaterThan(10);
 
-  // Save As (Ctrl+Shift+S): GTK's file chooser; a whole path typed as the name.
+  // Save As (Ctrl+Shift+S): the system's file chooser; the file there already is replaced once the chooser has asked.
+  await sh(page, term, "echo old > /home/pad.txt");
+  await pad.locator(".titlebar .title").click();
   await page.keyboard.press("Control+Shift+KeyS");
-  const chooser = page.locator('.window[data-kind="canvas"]').filter({ has: page.locator('.title:text-is("Save As")') });
+  const chooser = page.locator('.window[data-kind="icons"]').filter({ has: page.locator(".title", { hasText: /^mousepad asks where to save a file$/ }) });
   await expect(chooser).toBeVisible({ timeout: 60_000 });
-  await page.waitForTimeout(1000);
-  await page.keyboard.press("Control+KeyA");
-  await page.keyboard.type("/home/pad.txt");
-  await page.keyboard.press("Enter");
-  // (Mousepad's chooser takes no Return in its name: its Save button, at the foot of its window.)
-  await page.waitForTimeout(3000);
-  if (await chooser.count()) {
-    const box = (await chooser.locator("canvas").boundingBox())!;
-    await page.mouse.click(box.x + box.width - 50, box.y + box.height - 24);
-  }
+  await expect(chooser.locator('.toolbar select[data-name="types"] option')).toHaveText(["Text Files", "All Files"]);
+  await page.screenshot({ path: test.info().outputPath("mousepad-save.png") });
+  await chooser.locator('.toolbar input[data-name="name"]').fill("/home/pad.txt");
+  await chooser.locator(".toolbar button", { hasText: /^Save$/ }).click();
+  await page.locator('.window[data-kind="box"] button', { hasText: "Replace" }).click();
   await expect(chooser).toHaveCount(0, { timeout: 30_000 });
   await expect.poll(() => sh(page, term, "cat /home/pad.txt; echo"), { timeout: 30_000 }).toMatch(/^hello from mousepad ?\n?\n$/);
   await expect(pad.locator(".title")).toHaveText(/pad\.txt/, { timeout: 30_000 });
@@ -281,24 +265,10 @@ test("Gnumeric from Apps ▸ Office: a typed formula computes, its value is copi
   await expect.poll(() => sh(page, term, `python -c "from ossys import wimp; print(wimp.get_clipboard().strip())"`), { timeout: 60_000 }).toBe("45\n");
   await page.screenshot({ path: test.info().outputPath("gnumeric-1-typed.png") });
 
-  // File ▸ Save As (Ctrl+Shift+S): GTK's file chooser, a window of its own; a whole path typed in its Name field.
+  // File ▸ Save As (Ctrl+Shift+S): the system's file chooser.
   await gnumeric.locator(".titlebar .title").click();
   await page.keyboard.press("Control+Shift+KeyS");
-  const chooser = page.locator('.window[data-kind="canvas"]').filter({ has: page.locator(".title", { hasText: /^Save the current workbook as$/ }) });
-  await expect(chooser).toBeVisible({ timeout: 60_000 });
-  await page.waitForTimeout(1000);
-  const named = (await chooser.locator("canvas").boundingBox())!;
-  await page.mouse.click(named.x + 500, named.y + 26);
-  await page.keyboard.press("Control+KeyA");
-  await page.keyboard.type("/home/sheet.gnumeric");
-  await page.keyboard.press("Enter");
-  // (Mousepad's chooser takes no Return in its name: its Save button, at the foot of its window.)
-  await page.waitForTimeout(3000);
-  if (await chooser.count()) {
-    const box = (await chooser.locator("canvas").boundingBox())!;
-    await page.mouse.click(box.x + box.width - 50, box.y + box.height - 24);
-  }
-  await expect(chooser).toHaveCount(0, { timeout: 30_000 });
+  await chooseFile(page, "Gnumeric", "/home/sheet.gnumeric", async () => { await page.screenshot({ path: test.info().outputPath("gnumeric-save.png") }); });
   // The file holds the number and the formula: ssconvert computes the same.
   await expect.poll(() => sh(page, term, "ssconvert /home/sheet.gnumeric /home/sheet.csv 2>/dev/null; cat /home/sheet.csv"), { timeout: 60_000 }).toBe("6\n45\n");
   await expect(gnumeric.locator(".title")).toHaveText(/sheet\.gnumeric/, { timeout: 30_000 });
@@ -342,24 +312,10 @@ test("AbiWord opens an RTF file and shows its text; Save As writes .abw", async 
   await expect.poll(redBands, { timeout: 60_000 }).toBeGreaterThanOrEqual(2);
   await page.screenshot({ path: test.info().outputPath("abiword-rtf.png") });
 
-  // Save As (Ctrl+Shift+S): GTK's file chooser; the name typed with .abw saves AbiWord's own format.
+  // Save As (Ctrl+Shift+S): the system's file chooser; the name typed with .abw saves AbiWord's own format.
   await abi.locator(".titlebar .title").click();
   await page.keyboard.press("Control+Shift+KeyS");
-  const chooser = page.locator('.window[data-kind="canvas"]').filter({ has: page.locator('.title:text-matches("Save")') });
-  await expect(chooser).toBeVisible({ timeout: 60_000 });
-  await page.waitForTimeout(1000);
-  await page.keyboard.press("Control+KeyA");
-  await page.keyboard.type("/home/t.abw");
-  // (The chooser takes a moment to have the name in its field before Return; at once, Return was missed once.)
-  await page.waitForTimeout(1500);
-  await page.keyboard.press("Enter");
-  // (Mousepad's chooser takes no Return in its name: its Save button, at the foot of its window.)
-  await page.waitForTimeout(3000);
-  if (await chooser.count()) {
-    const box = (await chooser.locator("canvas").boundingBox())!;
-    await page.mouse.click(box.x + box.width - 50, box.y + box.height - 24);
-  }
-  await expect(chooser).toHaveCount(0, { timeout: 30_000 });
+  await chooseFile(page, "AbiWord", "/home/t.abw", async () => { await page.screenshot({ path: test.info().outputPath("abiword-save.png") }); });
   await expect.poll(() => sh(page, term, "grep -c 'Hello RTF' /home/t.abw; grep -c '<abiword' /home/t.abw"), { timeout: 60_000 }).toBe("1\n1\n");
 
   // The OpenDocument and Office Open XML plugins, compiled in: AbiWord's own conversion from the command line.
@@ -647,35 +603,19 @@ async function typeKept(page: Page, win: Locator, at: { x: number; y: number }) 
 
 /**
  * After a resume: the editor given the keyboard by its title bar, "x" typed at the caret, undone twice and done again
- * twice (`redo` its key), then saved as `path` through its Save As (`saveAs`, the chooser's title); the file is "xkept".
+ * twice, then saved as `path` through its Save As; the file is "xkept".
  */
-async function typeUndoSave(page: Page, win: Locator, path: string, redo = "Control+KeyY", saveAs = /^Save File$/) {
+async function typeUndoSave(page: Page, win: Locator, path: string, app: App = "Geany") {
   await win.locator(".titlebar .title").click();
   await page.keyboard.type("x");
-  for (const k of ["Control+KeyZ", "Control+KeyZ", redo, redo]) { await page.keyboard.press(k); await page.waitForTimeout(300); }
-  await saveAsIn(page, path, saveAs);
+  for (const k of ["Control+KeyZ", "Control+KeyZ", "Control+KeyY", "Control+KeyY"]) { await page.keyboard.press(k); await page.waitForTimeout(300); }
+  await page.keyboard.press("Control+Shift+KeyS");
+  await chooseFile(page, app, path);
   await expect.poll(() => sh(page, terminalWindow(page), `cat ${path}; echo .`), { timeout: 30_000 }).toMatch(/^xkept\n?\.\n$/).catch(async (e) => { await page.screenshot({ path: test.info().outputPath("saved.png") }); throw e; });
 }
 
-/** Save As (Ctrl+Shift+S) in the application that has the keyboard: `path` typed in its chooser (`saveAs`, its title; `field`, where its name field is, if a click must find it first). */
-async function saveAsIn(page: Page, path: string, saveAs: RegExp, field?: { x: number; y: number }) {
-  await page.keyboard.press("Control+Shift+KeyS");
-  const chooser = canvasWindow(page, saveAs);
-  await expect(chooser).toBeVisible({ timeout: 60_000 });
-  await page.waitForTimeout(1000);
-  if (field) { const box = (await chooser.locator("canvas").boundingBox())!; await page.mouse.click(box.x + field.x, box.y + field.y); }
-  await page.keyboard.press("Control+KeyA");
-  await page.keyboard.type(path);
-  await page.waitForTimeout(1500);
-  await page.keyboard.press("Enter");
-  // (Mousepad's chooser takes no Return in its name: its Save button, at the foot of its window.)
-  await page.waitForTimeout(3000);
-  if (await chooser.count()) {
-    const box = (await chooser.locator("canvas").boundingBox())!;
-    await page.mouse.click(box.x + box.width - 50, box.y + box.height - 24);
-  }
-  await expect(chooser).toHaveCount(0, { timeout: 30_000 }).catch(async (e) => { await page.screenshot({ path: test.info().outputPath("save.png") }); throw e; });
-}
+/** The system's file chooser, as the program asks with it. */
+const chooserOf = (page: Page, app: App) => page.locator('.window[data-kind="icons"]').filter({ has: page.locator(".title", { hasText: new RegExp(`^${app} asks `, "i") }) });
 
 /** The window a program opened last (a dialog, a menu), once there is one more than `before`. */
 async function opened(page: Page, before: number): Promise<{ win: Locator; title: RegExp }> {
@@ -717,7 +657,7 @@ test(`${restApp} suspended at rest with an unsaved document comes back exactly, 
     }
     console.log(`${restApp} at rest: ${outcomes.filter((o) => o === "exact").length} of ${outcomes.length} cycles exact`);
     expect(outcomes).toEqual(Array(cycles).fill("exact"));
-    await typeUndoSave(page, geany, "/home/rest.txt", "Control+KeyY", restApp === "Geany" ? /^Save File$/ : /^Save As$/);
+    await typeUndoSave(page, geany, "/home/rest.txt", restApp);
   } finally {
     server.close();
   }
@@ -733,14 +673,15 @@ test("Geany suspended with a modal dialog open (the question whether to save, th
     await typeKept(page, geany, { x: 400, y: 180 });
     const count = await page.locator('.window[data-kind="canvas"]').count();
     // Each in a dialog's own main loop (gtk_dialog_run) but the menu: Close (Ctrl+W) of the unsaved document asks; Open
-    // (Ctrl+O) is GTK's file chooser; the File menu clicked.
+    // (Ctrl+O) is the system's file chooser, which the Filer is asked for again at the resume; the File menu clicked.
     for (const [what, open] of [
       ["the question", async () => { await geany.locator(".titlebar .title").click(); await page.keyboard.press("Control+KeyW"); }],
       ["the file chooser", async () => { await geany.locator(".titlebar .title").click(); await page.keyboard.press("Control+KeyO"); }],
       ["the File menu", async () => { const box = (await geany.locator("canvas").boundingBox())!; await page.mouse.click(box.x + 19, box.y + 12); }],
     ] as const) {
       await open();
-      const dialog = await opened(page, count);
+      const dialog = what === "the file chooser" ? { win: chooserOf(page, "Geany") } : await opened(page, count);
+      await expect(dialog.win, what).toBeVisible({ timeout: 60_000 });
       await page.waitForTimeout(2000);
       if (what === "the File menu") {
         // (A menu holds the pointer: the first press elsewhere, here on the form's Suspend, goes to GTK, which closes the
@@ -766,8 +707,12 @@ test("Geany suspended with a modal dialog open (the question whether to save, th
       await expect(dialog.win, what).toBeVisible({ timeout: 60_000 });
       expect(await samePid(page, "Geany/geany", pid), what).toBe(true);
       // Escape in it: it goes, and the document stays, unsaved.
-      await dialog.win.locator(".titlebar .title").click().catch(() => {});
-      await page.keyboard.press("Escape");
+      if (what === "the file chooser") await dialog.win.locator("button", { hasText: "Cancel" }).click();
+      else {
+        await dialog.win.locator(".titlebar .title").click().catch(() => {});
+        await page.keyboard.press("Escape");
+      }
+      await expect(dialog.win, what).toHaveCount(0, { timeout: 30_000 });
       await expect(page.locator('.window[data-kind="canvas"]'), what).toHaveCount(count, { timeout: 30_000 });
     }
     await typeUndoSave(page, geany, "/home/asked.txt");
@@ -788,12 +733,7 @@ test("Geany suspended while it builds (a child with a pipe to it) comes back exa
     await sh(page, terminalWindow(page), String.raw`{ for i in $(seq 1 4000); do printf 'int f%d(int x) { return x * %d + 1; }\n' $i $i; done; echo 'int main(void) { return f4000(3) != 0; }'; } > /home/long.c; rm -f /home/long.o`);
     await geany.locator(".titlebar .title").click();
     await page.keyboard.press("Control+KeyO");
-    const chooser = canvasWindow(page, /^Open File$/);
-    await expect(chooser).toBeVisible({ timeout: 60_000 });
-    await page.waitForTimeout(1000);
-    await page.keyboard.type("/home/long.c");
-    await page.waitForTimeout(500);
-    await page.keyboard.press("Enter");
+    await chooseFile(page, "Geany", "/home/long.c");
     await expect(geany.locator(".title")).toHaveText(/long\.c/, { timeout: 30_000 });
     await geany.locator(".titlebar .title").click();
     await page.keyboard.press("F8");
@@ -839,7 +779,7 @@ test("Mousepad suspended at rest, with a modal dialog open (the question whether
         await expect(page.locator('.window[data-kind="canvas"]'), what).toHaveCount(count, { timeout: 30_000 });
       }
     }
-    await typeUndoSave(page, pad, "/home/pad-kept.txt", "Control+KeyY", /^Save As$/);
+    await typeUndoSave(page, pad, "/home/pad-kept.txt", "Mousepad");
     // Saved, its file watched (GIO's monitor, through inotify): suspended again, and the same.
     const { form, lost } = await suspend(page, "Mousepad after saving");
     expect(form).toMatch(/mousepad: resumes as it is/i);
@@ -883,7 +823,7 @@ async function cycled(page: Page, app: App, win: Locator, pid: string, name: str
 }
 
 // AbiWord, Gnumeric, Claws Mail and HexChat, built without Asyncify but at their waits as Geany and Mousepad are (24 Dec
-// 2026): each suspended with a dialog open (a file chooser; Claws Mail's setup wizard and HexChat's Network List, which
+// 2026): each suspended with a dialog open (the system's file chooser; Claws Mail's setup wizard and HexChat's Network List, which
 // they open first), then at rest OSSYS_SUSPEND_CYCLES times (two by default), the same process each time, and it goes on.
 const claws = String.raw`rm -rf /home/.claws-mail /home/Mail; mkdir -p /home/.claws-mail /home/Mail/inbox /home/Mail/sent /home/Mail/queue /home/Mail/draft /home/Mail/trash; printf '%s\n' '[Account: 1]' 'account_name=t' 'is_default=1' 'name=T' 'address=t@example.com' 'protocol=0' 'receive_server=127.0.0.1' 'smtp_server=127.0.0.1' 'user_id=t' 'set_popport=1' "pop_port=$POP_PORT" 'ssl_pop=0' > /home/.claws-mail/accountrc; printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<folderlist config_version="5"><folder type="mh" name="Mailbox" path="Mail" collapsed="0">' '<folderitem type="inbox" name="inbox" path="inbox"/><folderitem type="outbox" name="sent" path="sent"/><folderitem type="queue" name="queue" path="queue"/>' '<folderitem type="draft" name="draft" path="draft"/><folderitem type="trash" name="trash" path="trash"/></folder></folderlist>' > /home/.claws-mail/folderlist.xml`;
 const mainWindow = /^(?!Claws Mail Setup Wizard$|Network List - HexChat$).*(Claws Mail|HexChat)/;
@@ -900,7 +840,7 @@ for (const app of ["AbiWord", "Gnumeric", "ClawsMail", "HexChat"] as const) {
         : app === "HexChat" ? String.raw`rm -rf /home/.config/hexchat; mkdir -p /home/.config/hexchat; printf '%s\n' 'irc_nick1 = tester' 'gui_slist_skip = 1' > /home/.config/hexchat/hexchat.conf` : "";
       let { win, pid } = await started(page, dropbox, app, fresh, app === "HexChat" ? mainWindow : APPS[app].window);
       const count = await page.locator('.window[data-kind="canvas"]').count();
-      let dialog: { win: Locator; title: RegExp } = { win, title: APPS[app].window };
+      let dialog = win;
       // (Gnumeric's A1 typed in first, unsaved.)
       if (app === "AbiWord" || app === "Gnumeric") {
         await page.waitForTimeout(3000);
@@ -913,17 +853,17 @@ for (const app of ["AbiWord", "Gnumeric", "ClawsMail", "HexChat"] as const) {
         }
         // (Open, Ctrl+O: pressed again if the first was missed while the program was still busy with its start.)
         await expect(async () => {
-          if (await page.locator('.window[data-kind="canvas"]').count() === count) {
+          if (await chooserOf(page, app).count() === 0) {
             await win.locator(".titlebar .title").click({ timeout: 30_000 });
             await page.keyboard.press("Control+KeyO");
           }
-          await expect(page.locator('.window[data-kind="canvas"]')).toHaveCount(count + 1, { timeout: 20_000 });
+          await expect(chooserOf(page, app)).toHaveCount(1, { timeout: 20_000 });
         }).toPass({ timeout: 120_000 });
-        dialog = await opened(page, count);
+        dialog = chooserOf(page, app);
       } else if (app === "HexChat") {
         await win.locator(".titlebar .title").click({ timeout: 30_000 });
         await page.keyboard.press("Control+KeyS");
-        dialog = await opened(page, count);
+        dialog = (await opened(page, count)).win;
       }
       await page.waitForTimeout(2000);
       const { form, lost } = await suspend(page, `${app} with a dialog`);
@@ -932,12 +872,12 @@ for (const app of ["AbiWord", "Gnumeric", "ClawsMail", "HexChat"] as const) {
       // (Its pid first: if it was started again, that says why.)
       expect(await samePid(page, patternOf(app), pid)).toBe(true);
       expect(lost).toBe("");
-      await expect(dialog.win).toBeVisible({ timeout: 60_000 });
-      // The dialog goes (Escape; HexChat's Network List by its close icon); Claws Mail, with no account, then ends: started
+      await expect(dialog).toBeVisible({ timeout: 60_000 });
+      // The dialog goes (Claws Mail's by Escape; HexChat's Network List and the file chooser by their close icons); Claws Mail, with no account, then ends: started
       // again with one, at rest in its main window.
-      if (app === "HexChat") await dialog.win.locator(".titlebar .close").click({ timeout: 30_000 });
+      if (app !== "ClawsMail") await dialog.locator(".titlebar .close").click({ timeout: 30_000 });
       else {
-        await dialog.win.locator(".titlebar .title").click({ timeout: 30_000 });
+        await dialog.locator(".titlebar .title").click({ timeout: 30_000 });
         await page.keyboard.press("Escape");
       }
       if (app === "ClawsMail") {
@@ -957,12 +897,12 @@ for (const app of ["AbiWord", "Gnumeric", "ClawsMail", "HexChat"] as const) {
       // window opens, and HexChat's Network List.
       await win.locator(".titlebar .title").click({ timeout: 30_000 });
       if (app === "AbiWord") {
-        await saveAsIn(page, "/home/kept.abw", /Save/);
+        await page.keyboard.press("Control+Shift+KeyS");
+        await chooseFile(page, app, "/home/kept.abw");
         await expect.poll(() => sh(page, terminalWindow(page), "grep -c '<abiword' /home/kept.abw"), { timeout: 30_000 }).toBe("1\n");
       } else if (app === "Gnumeric") {
-        await saveAsIn(page, "/home/kept.gnumeric", /^Save the current workbook as$/, { x: 500, y: 26 });
-        // (Its window, back at its first place over the Terminal once the chooser has gone, moved aside again.)
-        await moveTo(page, win, 0, 0);
+        await page.keyboard.press("Control+Shift+KeyS");
+        await chooseFile(page, app, "/home/kept.gnumeric");
         await expect.poll(() => sh(page, terminalWindow(page), "ssconvert /home/kept.gnumeric /home/kept.csv 2>/dev/null; cat /home/kept.csv"), { timeout: 60_000 }).toBe("kept\n");
       } else {
         await page.keyboard.press(app === "ClawsMail" ? "Control+KeyM" : "Control+KeyS");

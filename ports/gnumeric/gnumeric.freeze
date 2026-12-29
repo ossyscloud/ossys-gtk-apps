@@ -38,7 +38,7 @@ byn$fpcast-emu$_gtk_marshal_BOOLEAN__BOXEDv
 byn$fpcast-emu$cb_file_close
 byn$fpcast-emu$cb_file_open
 byn$fpcast-emu$cb_file_save_as
-byn$fpcast-emu$closure_accel_activate_29065
+byn$fpcast-emu$closure_accel_activate_29122
 byn$fpcast-emu$end_element
 byn$fpcast-emu$fc_thread_func
 byn$fpcast-emu$g_cclosure_marshal_VOID__OBJECTv
@@ -68,7 +68,7 @@ byn$fpcast-emu$gtk_window_buildable_add_child
 byn$fpcast-emu$gtk_window_key_press_event
 byn$fpcast-emu$libc_start_main_stage2
 byn$fpcast-emu$on_frame_clock_after_paint
-byn$fpcast-emu$start_47377
+byn$fpcast-emu$start_47434
 byn$fpcast-emu$start_main
 byn$fpcast-emu$to_syslog
 byn$fpcast-emu$wbc_gtk_close
@@ -76,7 +76,7 @@ byn$fpcast-emu$wbc_gtk_init
 cb_file_close
 cb_file_open
 cb_file_save_as
-closure_accel_activate_29065
+closure_accel_activate_29122
 connect
 do_screen_change
 emit_end_element
@@ -173,7 +173,7 @@ send
 sendto
 signal_emit_unlocked_R
 signal_emit_valist_unlocked
-start_47377
+start_47434
 start_main
 syslog
 time

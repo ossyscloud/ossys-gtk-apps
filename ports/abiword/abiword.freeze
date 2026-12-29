@@ -71,7 +71,7 @@ byn$fpcast-emu$gtk_main_do_event
 byn$fpcast-emu$gtk_window_key_press_event
 byn$fpcast-emu$libc_start_main_stage2
 byn$fpcast-emu$on_frame_clock_after_paint
-byn$fpcast-emu$start_46543
+byn$fpcast-emu$start_46601
 byn$fpcast-emu$start_main
 byn$fpcast-emu$to_syslog
 closure_accel_activate
@@ -133,7 +133,7 @@ send
 sendto
 signal_emit_unlocked_R
 signal_emit_valist_unlocked
-start_46543
+start_46601
 start_main
 syslog
 time

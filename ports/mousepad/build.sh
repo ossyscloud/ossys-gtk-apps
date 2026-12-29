@@ -58,6 +58,27 @@ edit("mousepad/org.xfce.mousepad.gschema.xml", """<key name="enabled-plugins" ty
       <default>[]</default>""", """<key name="enabled-plugins" type="as">
       <default>['mousepad-plugin-gspell']</default>""")
 edit("plugins/gspell-plugin/org.xfce.mousepad.plugins.gspell.gschema.xml", "<default>'en_US'</default>", "<default>''</default>")
+# The choice of encoding in the Open and Save As dialogs lists them all at once, not a few with "Show all encodings" under
+# them, which would be a choice the system's file chooser gives back only when a file has been chosen.
+edit("mousepad/mousepad-dialogs.c", """  for (n = 0; n < G_N_ELEMENTS (encodings); n++)
+    if (encodings[n] != default_encoding && encodings[n] != system_encoding
+        && encodings[n] != current_encoding)
+      gtk_list_store_insert_with_values (list, NULL, n + n_rows++,
+                                         0, mousepad_encoding_get_charset (encodings[n]),
+                                         1, encodings[n], -1);
+
+  /* add last items */
+  gtk_list_store_insert_with_values (list, NULL, n_rows++, 0, NULL, 1, -1, -1);
+  gtk_list_store_insert_with_values (list, NULL, n_rows++,
+                                     0, _("Show all encodings"), 1, -3, -1);
+""", """  for (n = 1; n < MOUSEPAD_N_ENCODINGS; n++)
+    if (n != default_encoding && n != system_encoding && n != current_encoding)
+      gtk_list_store_insert_with_values (list, NULL, n_rows++,
+                                         0, mousepad_encoding_get_charset (n),
+                                         1, n, -1);
+""")
+edit("mousepad/mousepad-dialogs.c", """  MousepadEncoding encodings[] = { MOUSEPAD_ENCODING_UTF_8, MOUSEPAD_ENCODING_ISO_8859_15 };
+""", "")
 # A document's spell checker (and so its dictionary, loaded by Hunspell) made when the main loop is next idle, after
 # the window has been drawn, not before: made at once it held the first window up by 0.7 to 0.9 s in Chromium.
 edit("plugins/gspell-plugin/gspell-plugin.c", """static void
@@ -179,12 +200,12 @@ install -m 644 -t "$stage/doc/ossys" "$here/build.sh" "$here/plugins.c" "$(port 
   "$(port geany)/gtk-libraries.sh" $([ -f "$here/mousepad.freeze" ] && echo "$here/mousepad.freeze")
 orig="$(mktemp)"
 for f in meson.build mousepad/org.xfce.mousepad.gschema.xml plugins/gspell-plugin/org.xfce.mousepad.plugins.gspell.gschema.xml \
-  plugins/gspell-plugin/gspell-plugin.c; do
+  plugins/gspell-plugin/gspell-plugin.c mousepad/mousepad-dialogs.c; do
   tar -xJOf "$ports/$(basename "$url")" "mousepad-0.7.0/$f" > "$orig"
   diff -u --label "a/$f" --label "b/$f" "$orig" "$f" || [ $? = 1 ]
 done > "$stage/doc/ossys/changes.diff"
 rm -f "$orig"
-[ "$(grep -c '^+++ ' "$stage/doc/ossys/changes.diff")" = 4 ]
+[ "$(grep -c '^+++ ' "$stage/doc/ossys/changes.diff")" = 5 ]
 musl="$(cut -d' ' -f1 "$repo/.cache/sysroot-threads/.built-from")"
 tar -xzOf "$repo/.cache/toolchains/musl-$musl.tar.gz" "musl-$musl/COPYRIGHT" > "$stage/doc/libraries/musl.COPYRIGHT"
 # (Built with -ossys-sjlj: setjmp and longjmp on WebAssembly's exceptions, no Asyncify but on the functions its wait-path list names.)
@@ -200,7 +221,7 @@ Mousepad is free software under the GNU General Public License, version 2 or (at
   The release:  $url
                 SHA-256 $sha
 
-OSSys changed four of the release's files; ossys/changes.diff holds every change (patch -p1 in the release's
+OSSys changed five of the release's files; ossys/changes.diff holds every change (patch -p1 in the release's
 directory applies it), and ossys/build.sh (OSSys's components/ossys-gtk-apps/ports/mousepad/build.sh, copied here) makes them, with
 the reasons, and gives the configuration:
 - meson.build: the desktop entries, AppStream data and translations are left out (they need the build machine's
@@ -210,6 +231,7 @@ the reasons, and gives the configuration:
   not en_US.
 - plugins/gspell-plugin/gspell-plugin.c: a document's spell checker is made when the main loop is next idle, after
   the window is drawn, not at once.
+- mousepad/mousepad-dialogs.c: the choice of encoding in Open and Save As lists them all at once.
 Files of OSSys's own (GPL-2.0-or-later), compiled into the program: ossys/plugins.c (the table of the plugin's entry
 points, as Mousepad cannot load a module in a static program) and ossys/staticdl.c (the program's dlopen and dlsym,
 over that table; OSSys's components/ossys-gtk-apps/ports/geany/staticdl.c), and OSSys's log redirection
