@@ -707,7 +707,12 @@ test("Geany suspended with a modal dialog open (the question whether to save, th
       await expect(dialog.win, what).toBeVisible({ timeout: 60_000 });
       expect(await samePid(page, "Geany/geany", pid), what).toBe(true);
       // Escape in it: it goes, and the document stays, unsaved.
-      if (what === "the file chooser") await dialog.win.locator("button", { hasText: "Cancel" }).click();
+      if (what === "the file chooser") {
+        // (GTK looks for the chooser's answer every 100 ms, and until it has it the window is still behind a modal dialog
+        // and hears no click: on a busy machine the next one, on the File menu, came too soon.)
+        await dialog.win.locator("button", { hasText: "Cancel" }).click();
+        await page.waitForTimeout(2000);
+      }
       else {
         await dialog.win.locator(".titlebar .title").click().catch(() => {});
         await page.keyboard.press("Escape");
