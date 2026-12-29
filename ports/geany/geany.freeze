@@ -67,7 +67,7 @@ byn$fpcast-emu$on_key_press_event_2010
 byn$fpcast-emu$on_open1_activate
 byn$fpcast-emu$on_quit1_activate
 byn$fpcast-emu$on_save1_activate
-byn$fpcast-emu$start_44704
+byn$fpcast-emu$start_44706
 byn$fpcast-emu$start_main
 byn$fpcast-emu$to_syslog
 cb_func_file_action
@@ -156,7 +156,7 @@ remove_page
 sccp
 signal_emit_unlocked_R
 signal_emit_valist_unlocked
-start_44704
+start_44706
 start_main
 to_syslog
 wait_for_reply
