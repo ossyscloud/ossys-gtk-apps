@@ -202,7 +202,7 @@ test("Mousepad from Apps ▸ Programming: its window, typing, Save As", async ({
   await sh(page, term, "echo old > /home/pad.txt");
   await pad.locator(".titlebar .title").click();
   await page.keyboard.press("Control+Shift+KeyS");
-  const chooser = page.locator('.window[data-kind="icons"]').filter({ has: page.locator(".title", { hasText: /^mousepad asks where to save a file$/ }) });
+  const chooser = page.locator('.window[data-kind="icons"]').filter({ has: page.locator(".title", { hasText: /^Mousepad asks where to save a file$/ }) });
   await expect(chooser).toBeVisible({ timeout: 60_000 });
   await expect(chooser.locator('.toolbar select[data-name="types"] option')).toHaveText(["Text Files", "All Files"]);
   await page.screenshot({ path: test.info().outputPath("mousepad-save.png") });
