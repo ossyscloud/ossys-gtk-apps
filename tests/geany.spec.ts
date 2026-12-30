@@ -484,13 +484,10 @@ test("HexChat from Apps ▸ Internet: its Network List on first start; through t
 // ---- Suspend and Resume (docs/checkpoint.md): Geany and Mousepad are built without Asyncify but at their waits
 // (ADR 0099), so a suspend freezes them exactly only there. /home is a stand-in for Dropbox served by the test, which
 // outlives a reload, as the base's Suspend test has it.
-// (A port for each browser: the full check runs this file in Chromium and in Firefox at once, and the base's own tests
-// use 4189 to 4199.)
-const dropboxPort = (): number => (test.info().project.name.startsWith("firefox") ? 4187 : 4186);
 
 /** Boots with /home in the stand-in for Dropbox, connected, and waits until /home/!Boot has been acted on. */
 async function homeInDropbox(page: Page, dropbox: FakeDropbox) {
-  const at = `http://localhost:${dropboxPort()}`;
+  const at = dropbox.url;
   await page.addInitScript((at) => localStorage.setItem("ossys-storage-dev", JSON.stringify({ appKey: "test-key", authorize: `${at}/oauth2/authorize`, api: at, content: at, home: "dropbox" })), at);
   await boot(page);
   const connect = page.locator(".window.ask-open");
@@ -633,7 +630,7 @@ test(`${restApp} suspended at rest with an unsaved document comes back exactly, 
   test.setTimeout(300_000 + cycles * 240_000);
   await page.setViewportSize({ width: 1600, height: 1000 });
   const dropbox = new FakeDropbox();
-  const server = await dropbox.listen(dropboxPort());
+  const server = await dropbox.listen();
   try {
     const { win: geany, canvas, pid } = await started(page, dropbox, restApp);
     await typeKept(page, geany, { x: 400, y: 180 });
@@ -667,7 +664,7 @@ test("Geany suspended with a modal dialog open (the question whether to save, th
   test.setTimeout(1_200_000);
   await page.setViewportSize({ width: 1600, height: 1000 });
   const dropbox = new FakeDropbox();
-  const server = await dropbox.listen(dropboxPort());
+  const server = await dropbox.listen();
   try {
     const { win: geany, pid } = await started(page, dropbox, "Geany");
     await typeKept(page, geany, { x: 400, y: 180 });
@@ -679,8 +676,14 @@ test("Geany suspended with a modal dialog open (the question whether to save, th
       ["the file chooser", async () => { await geany.locator(".titlebar .title").click(); await page.keyboard.press("Control+KeyO"); }],
       ["the File menu", async () => { const box = (await geany.locator("canvas").boundingBox())!; await page.mouse.click(box.x + 19, box.y + 12); }],
     ] as const) {
-      await open();
-      const dialog = what === "the file chooser" ? { win: chooserOf(page, "Geany") } : await opened(page, count);
+      // (Asked for again if it did not come: GTK looks for the chooser's answer every 100 ms, and until it has it the
+      // window is still behind a modal dialog and hears no click.)
+      const come = what === "the file chooser" ? chooserOf(page, "Geany") : page.locator('.window[data-kind="canvas"]').nth(count);
+      await expect(async () => {
+        if (!(await come.count())) await open();
+        await expect(come).toBeVisible({ timeout: 10_000 });
+      }).toPass({ timeout: 60_000 });
+      const dialog = what === "the file chooser" ? { win: come } : await opened(page, count);
       await expect(dialog.win, what).toBeVisible({ timeout: 60_000 });
       await page.waitForTimeout(2000);
       if (what === "the File menu") {
@@ -708,10 +711,9 @@ test("Geany suspended with a modal dialog open (the question whether to save, th
       expect(await samePid(page, "Geany/geany", pid), what).toBe(true);
       // Escape in it: it goes, and the document stays, unsaved.
       if (what === "the file chooser") {
-        // (GTK looks for the chooser's answer every 100 ms, and until it has it the window is still behind a modal dialog
-        // and hears no click: on a busy machine the next one, on the File menu, came too soon.)
         await dialog.win.locator("button", { hasText: "Cancel" }).click();
-        await page.waitForTimeout(2000);
+        // (Off Geany's window, where the pointer may be left on a button of its toolbar, whose tooltip is a window too.)
+        await page.mouse.move(1500, 900);
       }
       else {
         await dialog.win.locator(".titlebar .title").click().catch(() => {});
@@ -730,7 +732,7 @@ test("Geany suspended while it builds (a child with a pipe to it) comes back exa
   test.setTimeout(900_000);
   await page.setViewportSize({ width: 1600, height: 1000 });
   const dropbox = new FakeDropbox();
-  const server = await dropbox.listen(dropboxPort());
+  const server = await dropbox.listen();
   try {
     const { win: geany, pid } = await started(page, dropbox, "Geany");
     test.skip(!(await sh(page, terminalWindow(page), "test -x /usr/bin/clang && echo yes || echo no")).includes("yes"), "no clang in the image");
@@ -763,7 +765,7 @@ test("Mousepad suspended at rest, with a modal dialog open (the question whether
   test.setTimeout(1_200_000);
   await page.setViewportSize({ width: 1600, height: 1000 });
   const dropbox = new FakeDropbox();
-  const server = await dropbox.listen(dropboxPort());
+  const server = await dropbox.listen();
   try {
     const { win: pad, pid } = await started(page, dropbox, "Mousepad");
     await typeKept(page, pad, { x: 100, y: 100 });
@@ -838,7 +840,7 @@ for (const app of ["AbiWord", "Gnumeric", "ClawsMail", "HexChat"] as const) {
     test.setTimeout(900_000 + cycles * 240_000);
     await page.setViewportSize({ width: 1600, height: 1000 });
     const dropbox = new FakeDropbox();
-    const server = await dropbox.listen(dropboxPort());
+    const server = await dropbox.listen();
     try {
       // (HexChat with settings that skip its Network List at the start: it is the dialog, opened from its main window.)
       const fresh = app === "ClawsMail" ? "rm -rf /home/.claws-mail /home/Mail"
@@ -938,7 +940,7 @@ test("HexChat in a channel and Claws Mail waiting on a mail server, through the 
   const helper: ChildProcess = spawn("python3", [HELPER.pathname, "--port", String(port)], { env: { ...process.env, OSSYS_NETD_TOKEN: token }, stdio: "ignore" });
   const irc = await ircServer(), pop = await silentServer();
   const dropbox = new FakeDropbox();
-  const server = await dropbox.listen(dropboxPort());
+  const server = await dropbox.listen();
   try {
     const options: [string, string][] = [["network.mode", "Relay only"], ["network.relay", `ws://127.0.0.1:${port}/ossys-net/1`], ["network.token", token]];
     await page.addInitScript((o) => { localStorage.setItem("ossys-options", JSON.stringify(o)); }, options);
